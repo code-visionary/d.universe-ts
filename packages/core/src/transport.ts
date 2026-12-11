@@ -315,7 +315,6 @@ export class Transport {
       let usedToken: string | undefined;
       if (useAuth && this.#tokenProvider) {
         usedToken = await this.#tokenProvider.getAccessToken({
-          forceRefresh: didRefreshAuth,
           signal: req.signal,
         });
         headers.set('authorization', `Bearer ${usedToken}`);

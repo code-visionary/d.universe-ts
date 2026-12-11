@@ -154,6 +154,100 @@ describe('Transport', () => {
     expect(persistentApiCalls).toBe(2);
   });
 
+  it('reuses refreshed token across concurrent 401 recoveries and subsequent 5xx retries', async () => {
+    // Scenario (a): two concurrent callers both get 401 on tok_1 -> only ONE refresh (tok_2) occurs.
+    let concurrentMints = 0;
+    const concurrentFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
+      if (String(input).endsWith('/oauth/token')) {
+        concurrentMints += 1;
+        return new Response(
+          JSON.stringify({
+            access_token: `tok_${concurrentMints}`,
+            token_type: 'Bearer',
+            expires_in: 900,
+          }),
+          { status: 200 },
+        );
+      }
+      const auth = new Headers(init?.headers).get('authorization');
+      if (auth === 'Bearer tok_1') {
+        return new Response(JSON.stringify({ error: 'expired' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ auth }), { status: 200 });
+    });
+
+    const sharedTokens = new OAuthTokenManager({
+      baseUrl: 'https://management.dgas.app',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      fetch: concurrentFetch,
+    });
+    const concurrentTransport = new Transport({
+      baseUrl: 'https://management.dgas.app',
+      tokenProvider: sharedTokens,
+      fetch: concurrentFetch,
+    });
+
+    // Prime cache with tok_1 so both concurrent requests start with tok_1.
+    expect(await sharedTokens.getAccessToken()).toBe('tok_1');
+    expect(concurrentMints).toBe(1);
+
+    const [resA, resB] = await Promise.all([
+      concurrentTransport.request<{ auth: string }>({ method: 'GET', path: '/api/v1/orders' }),
+      concurrentTransport.request<{ auth: string }>({ method: 'GET', path: '/api/v1/hubs' }),
+    ]);
+
+    expect(resA).toEqual({ auth: 'Bearer tok_2' });
+    expect(resB).toEqual({ auth: 'Bearer tok_2' });
+    expect(concurrentMints).toBe(2);
+
+    // Scenario (b): 401 refreshes to tok_2, then a 503 retry reuses tok_2 without minting tok_3.
+    let retryMints = 0;
+    let apiAttempt = 0;
+    const retryAuthHeaders: Array<string | null> = [];
+    const retryFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
+      if (String(input).endsWith('/oauth/token')) {
+        retryMints += 1;
+        return new Response(
+          JSON.stringify({
+            access_token: `tok_${retryMints}`,
+            token_type: 'Bearer',
+            expires_in: 900,
+          }),
+          { status: 200 },
+        );
+      }
+      apiAttempt += 1;
+      retryAuthHeaders.push(new Headers(init?.headers).get('authorization'));
+      if (apiAttempt === 1) {
+        return new Response(JSON.stringify({ error: 'rotated' }), { status: 401 });
+      }
+      if (apiAttempt === 2) {
+        return new Response(JSON.stringify({ error: 'transient' }), { status: 503 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const retryTransport = new Transport({
+      baseUrl: 'https://management.dgas.app',
+      tokenProvider: new OAuthTokenManager({
+        baseUrl: 'https://management.dgas.app',
+        clientId: 'cid',
+        clientSecret: 'csec',
+        fetch: retryFetch,
+      }),
+      maxRetries: 2,
+      sleep: async () => undefined,
+      fetch: retryFetch,
+    });
+
+    expect(await retryTransport.request({ method: 'GET', path: '/api/v1/orders' })).toEqual({
+      ok: true,
+    });
+    expect(retryMints).toBe(2);
+    expect(retryAuthHeaders).toEqual(['Bearer tok_1', 'Bearer tok_2', 'Bearer tok_2']);
+  });
+
   it('retries 429 honoring Retry-After (seconds and HTTP-date) on safe methods', async () => {
     const nowMs = Date.UTC(2026, 11, 11, 12, 0, 0);
     const sleeps: number[] = [];
