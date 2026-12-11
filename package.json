@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "description": "Official open-source TypeScript monorepo for d. Universe (@code-visionary/d-universe-core, @code-visionary/d-universe-api)",
   "license": "MIT",
-  "packageManager": "pnpm@11.3.0",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=20"
   },
