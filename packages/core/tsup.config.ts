@@ -1,16 +1,12 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: {
-    index: 'src/index.ts',
-    'webhooks/index': 'src/webhooks/index.ts',
-  },
+  entry: ['src/**/*.ts'],
   format: ['esm', 'cjs'],
+  bundle: false,
   dts: true,
   sourcemap: true,
   clean: true,
-  treeshake: true,
   target: 'es2022',
   outDir: 'dist',
-  splitting: false,
 });

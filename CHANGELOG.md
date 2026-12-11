@@ -7,4 +7,5 @@ All notable changes to this monorepo are tracked per package via [Changesets](ht
 
 ## Unreleased
 
-- Initial pnpm workspace scaffold, OpenAPI & Standard Webhooks contract sync tooling, and `@code-visionary/d-universe-core` runtime.
+- Initial pnpm workspace scaffold, OpenAPI & Standard Webhooks contract sync tooling, and `@code-visionary/d-universe-core` runtime (`COD-1265`).
+- Full 122-operation `@code-visionary/d-universe-api` SDK client, automated 122/122 coverage gate, HTTP contract tests, runnable examples, spec sync workflow, and Changesets + npm OIDC Trusted Publishing release workflow (`COD-1266`).
