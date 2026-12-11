@@ -24,6 +24,7 @@
     "sync:spec": "node scripts/sync-openapi.mjs",
     "sync:spec:check": "node scripts/sync-openapi.mjs --check",
     "check:deps": "node scripts/check-zero-deps.mjs",
+    "check:exports": "node scripts/check-exports.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "pnpm build && changeset publish"

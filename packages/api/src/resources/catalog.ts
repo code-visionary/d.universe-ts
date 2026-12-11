@@ -1,4 +1,9 @@
-import type { PageIterable, RequestOptions, Transport } from '@code-visionary/d-universe-core';
+import {
+  type PageIterable,
+  type RequestOptions,
+  type Transport,
+  createErrorFromResponse,
+} from '@code-visionary/d-universe-core';
 import type { OpData, OpJsonBody, OpListItem, OpQuery } from '../types.js';
 import { BaseResource } from './base.js';
 
@@ -623,8 +628,27 @@ export class PricesResource extends BaseResource {
   }
 }
 
-/** Catalog and entity media management endpoints (10 operations). */
+export type UploadMediaBytesParams = Omit<
+  OpJsonBody<'UploadAdminEntityMedia'>,
+  'upload_key' | 'filename'
+> & {
+  /** File name shown in the media gallery (e.g. `banner.jpg`). */
+  readonly filename: string;
+  /** Exact raw file bytes to upload to the presigned storage URL. */
+  readonly bytes: Uint8Array;
+  /** Optional MIME type passed to `createUpload` (inferred from extension when omitted). */
+  readonly contentType?: string;
+};
+
+/** Catalog and entity media management endpoints (10 operations + presigned upload helper). */
 export class MediaResource extends BaseResource {
+  readonly #fetch: typeof globalThis.fetch;
+
+  constructor(transport: Transport, fetchImpl?: typeof globalThis.fetch) {
+    super(transport);
+    this.#fetch = fetchImpl ?? globalThis.fetch;
+  }
+
   /** List media across entities (`ListAdminEntitiesMedia`). */
   list(
     query?: OpQuery<'ListAdminEntitiesMedia'>,
@@ -664,13 +688,13 @@ export class MediaResource extends BaseResource {
 
   /**
    * Register an uploaded media asset for an entity (`UploadAdminEntityMedia`).
-   * Accepts either the JSON `UploadAdminEntityMediaRequest` payload (after `createUpload`)
-   * or a multipart `FormData` payload.
+   * Send the `upload_key` returned by `createUpload` after uploading the raw file bytes
+   * to `upload_url` (or use `uploadBytes` to run all three steps automatically).
    */
   upload(
     entityType: string,
     entityId: string,
-    body: OpJsonBody<'UploadAdminEntityMedia'> | FormData,
+    body: OpJsonBody<'UploadAdminEntityMedia'>,
     options?: RequestOptions,
   ): Promise<OpData<'UploadAdminEntityMedia'>> {
     return this.requestData({
@@ -683,12 +707,11 @@ export class MediaResource extends BaseResource {
 
   /**
    * Register a batch of uploaded media assets for an entity (`UploadAdminEntityMediaBatch`).
-   * Accepts either the JSON `UploadAdminEntityMediaBatchRequest` payload or a multipart `FormData` payload.
    */
   uploadBatch(
     entityType: string,
     entityId: string,
-    body: OpJsonBody<'UploadAdminEntityMediaBatch'> | FormData,
+    body: OpJsonBody<'UploadAdminEntityMediaBatch'>,
     options?: RequestOptions,
   ): Promise<OpListItem<'UploadAdminEntityMediaBatch'>[]> {
     return this.requestList({
@@ -697,6 +720,80 @@ export class MediaResource extends BaseResource {
       path: `/api/v1/media/entity/${this.encode(entityType)}/${this.encode(entityId)}/batch`,
       body,
     });
+  }
+
+  /**
+   * Execute the spec-backed 3-step presigned media upload flow:
+   * 1. Request a presigned upload ticket (`createUpload`)
+   * 2. Upload raw bytes directly to `upload_url` with exact signed `headers` (never sending `Authorization`)
+   * 3. Register the uploaded `upload_key` on the entity (`upload`)
+   */
+  async uploadBytes(
+    entityType: string,
+    entityId: string,
+    params: UploadMediaBytesParams,
+    options?: RequestOptions,
+  ): Promise<OpData<'UploadAdminEntityMedia'>> {
+    const { filename, bytes, contentType, ...metadata } = params;
+
+    const ticket = await this.createUpload(
+      entityType,
+      entityId,
+      {
+        filename,
+        file_size: bytes.byteLength,
+        ...(contentType !== undefined ? { content_type: contentType } : {}),
+      },
+      options,
+    );
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(ticket.upload_url);
+    } catch {
+      throw new TypeError(`Invalid presigned upload_url: "${ticket.upload_url}".`);
+    }
+    if (
+      (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') ||
+      parsedUrl.host.length === 0
+    ) {
+      throw new TypeError(
+        `Presigned upload_url must be an absolute http(s) URL with a non-empty host: "${ticket.upload_url}".`,
+      );
+    }
+
+    const method = ticket.method?.trim() || 'PUT';
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(ticket.headers ?? {})) {
+      headers.set(key, value);
+    }
+
+    const bodyBytes = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+    bodyBytes.set(bytes);
+
+    const uploadResponse = await this.#fetch(parsedUrl.toString(), {
+      method,
+      headers,
+      body: bodyBytes,
+      signal: options?.signal,
+    });
+
+    if (!uploadResponse.ok) {
+      const errorBody = await uploadResponse.text();
+      throw createErrorFromResponse(uploadResponse, errorBody);
+    }
+    await uploadResponse.body?.cancel().catch(() => undefined);
+
+    return this.upload(
+      entityType,
+      entityId,
+      {
+        ...metadata,
+        upload_key: ticket.upload_key,
+        filename,
+      },
+      options,
+    );
   }
 
   /** Reorder gallery media for an entity (`ReorderAdminEntityMedia`). */
@@ -785,7 +882,7 @@ export class CatalogResource {
   readonly prices: PricesResource;
   readonly media: MediaResource;
 
-  constructor(transport: Transport) {
+  constructor(transport: Transport, fetchImpl?: typeof globalThis.fetch) {
     this.categories = new CategoriesResource(transport);
     this.contentCategories = new ContentCategoriesResource(transport);
     this.properties = new PropertiesResource(transport);
@@ -795,6 +892,6 @@ export class CatalogResource {
     this.unitFulfillmentSettings = new UnitFulfillmentSettingsResource(transport);
     this.variants = new VariantsResource(transport);
     this.prices = new PricesResource(transport);
-    this.media = new MediaResource(transport);
+    this.media = new MediaResource(transport, fetchImpl);
   }
 }

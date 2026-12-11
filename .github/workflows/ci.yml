@@ -47,6 +47,9 @@ jobs:
       - name: Build packages
         run: pnpm run build
 
+      - name: Verify every package.json export target exists on disk
+        run: pnpm run check:exports
+
       - name: Lint
         run: pnpm run lint
 

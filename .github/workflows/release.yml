@@ -45,6 +45,7 @@ jobs:
           pnpm run check:deps
           pnpm run sync:spec:check
           pnpm run build
+          pnpm run check:exports
           pnpm run lint
           pnpm run typecheck
           pnpm run test

@@ -15,7 +15,7 @@
         "default": "./dist/esm/index.js"
       },
       "require": {
-        "types": "./dist/cjs/index.d.ts",
+        "types": "./dist/cjs/index.d.cts",
         "default": "./dist/cjs/index.js"
       }
     },
@@ -25,7 +25,7 @@
         "default": "./dist/esm/webhooks/index.js"
       },
       "require": {
-        "types": "./dist/cjs/webhooks/index.d.ts",
+        "types": "./dist/cjs/webhooks/index.d.cts",
         "default": "./dist/cjs/webhooks/index.js"
       }
     }
@@ -58,7 +58,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsup",
+    "build": "rm -rf dist && tsup",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist"
   },

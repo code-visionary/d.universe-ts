@@ -21,6 +21,7 @@ export {
   TemplatesResource,
   UnitFulfillmentSettingsResource,
   UnitsResource,
+  type UploadMediaBytesParams,
   VariantsResource,
 } from './resources/catalog.js';
 export { ClientsResource } from './resources/clients.js';

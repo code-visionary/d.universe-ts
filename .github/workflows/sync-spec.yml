@@ -120,6 +120,8 @@ jobs:
 
       - name: Open or update sync pull request
         if: steps.diff.outputs.changed == 'true'
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           set -euo pipefail
           BRANCH="chore/sync-universe-spec"
@@ -128,14 +130,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git fetch origin "${BRANCH}" 2>/dev/null || true
+          git fetch origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
           git checkout -B "${BRANCH}"
           git add spec/ packages/core/src/webhooks/events.gen.ts packages/api/src/generated/schema.ts
           git commit -m "chore(spec): sync d. Universe OpenAPI & webhook contracts (${SHORT_REF})"
           git push --force-with-lease origin "${BRANCH}"
 
           VERIFY_NOTE="All automated checks (including the 100% OpenAPI operation-coverage gate) passed."
-          if [[ "${{ steps.verify.outcome }}" != "success" ]]; then
+          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
             VERIFY_NOTE="⚠️ Automated verification reported changes needed (e.g. newly added operations must be mapped in \`packages/api\`). See workflow logs."
           fi
 

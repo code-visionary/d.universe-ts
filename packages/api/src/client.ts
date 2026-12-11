@@ -142,7 +142,7 @@ export class DUniverse {
     this.orders = new OrdersResource(this.#transport);
     this.stock = new StockResource(this.#transport);
     this.externalRefs = new ExternalRefsResource(this.#transport);
-    this.catalog = new CatalogResource(this.#transport);
+    this.catalog = new CatalogResource(this.#transport, options.fetch);
     this.fulfillments = new FulfillmentsResource(this.#transport);
     this.agendas = new AgendasResource(this.#transport);
     this.hubs = new HubsResource(this.#transport);

@@ -224,16 +224,65 @@ describe('DUniverse HTTP contract tests', () => {
         return;
       }
 
+      if (method === 'POST' && parsedUrl.pathname === '/api/v1/media/entity/unit/unit_1/uploads') {
+        const parsed = JSON.parse(rawBody) as { filename: string; file_size: number };
+        if (parsed.filename === 'bad-url.jpg') {
+          sendJson(res, 201, {
+            code: 201,
+            message: 'Created',
+            data: {
+              upload_key: 'uploads/bad',
+              upload_url: '/relative-not-allowed',
+              method: 'PUT',
+              headers: {},
+              expires_at: '2026-12-11T13:00:00Z',
+            },
+            metadata: {},
+          });
+          return;
+        }
+        sendJson(res, 201, {
+          code: 201,
+          message: 'Created',
+          data: {
+            upload_key: 'uploads/signed-key-1',
+            upload_url: `${baseUrl}/storage/uploads/signed-key-1`,
+            method: 'PUT',
+            headers: {
+              'content-type': 'image/jpeg',
+              'x-goog-meta-source': 'd-universe-test',
+            },
+            expires_at: '2026-12-11T13:00:00Z',
+          },
+          metadata: {},
+        });
+        return;
+      }
+
+      if (method === 'PUT' && parsedUrl.pathname === '/storage/uploads/signed-key-1') {
+        res.writeHead(200);
+        res.end();
+        return;
+      }
+
       if (method === 'POST' && parsedUrl.pathname === '/api/v1/media/entity/unit/unit_1') {
         const contentType = req.headers['content-type'] ?? '';
+        if (!contentType.includes('application/json')) {
+          sendJson(res, 415, {
+            code: 415,
+            message: 'Unsupported Media Type',
+            data: { code: 415, error: 'expected application/json', key: 'UNSUPPORTED_MEDIA_TYPE' },
+          });
+          return;
+        }
+        const parsed = JSON.parse(rawBody) as { upload_key: string; filename: string };
         sendJson(res, 201, {
           code: 201,
           message: 'Created',
           data: {
             id: 'med_1',
-            filename: contentType.startsWith('multipart/form-data')
-              ? 'multipart.jpg'
-              : 'signed.jpg',
+            filename: parsed.filename,
+            upload_key: parsed.upload_key,
           },
           metadata: {},
         });
@@ -340,7 +389,7 @@ describe('DUniverse HTTP contract tests', () => {
     );
   });
 
-  it('handles null list normalization, URL-encoded path params, multipart FormData upload, CSV export, JWKS, errors, and raw escape hatch', async () => {
+  it('handles null list normalization, URL-encoded path params, 3-step presigned media upload, CSV export, JWKS, errors, and raw escape hatch', async () => {
     const client = new DUniverse({
       clientId: 'erp_client',
       clientSecret: 'erp_secret',
@@ -354,12 +403,33 @@ describe('DUniverse HTTP contract tests', () => {
     // URL-encoded externalId with slash -> 204 void
     await expect(client.externalRefs.delete('variant', 'SKU/2026-A')).resolves.toBeUndefined();
 
-    // Media upload via FormData (multipart) AND JSON
-    const form = new FormData();
-    form.append('file', new Blob(['fake-image-bytes'], { type: 'image/jpeg' }), 'photo.jpg');
-    const multipartUploaded = await client.catalog.media.upload('unit', 'unit_1', form);
-    expect(multipartUploaded).toMatchObject({ id: 'med_1', filename: 'multipart.jpg' });
+    // Spec-backed 3-step presigned media upload flow (createUpload -> PUT signed URL -> JSON register)
+    const fakeJpeg = new TextEncoder().encode('fake-jpeg-payload-bytes');
+    const uploaded = await client.catalog.media.uploadBytes('unit', 'unit_1', {
+      filename: 'product.jpg',
+      bytes: fakeJpeg,
+      contentType: 'image/jpeg',
+      category: 'primary',
+    });
+    expect(uploaded).toMatchObject({ id: 'med_1', filename: 'product.jpg' });
 
+    const storagePut = recorded.filter((r) => r.url === '/storage/uploads/signed-key-1').at(-1);
+    expect(storagePut).toBeDefined();
+    expect(storagePut?.method).toBe('PUT');
+    expect(storagePut?.headers['content-type']).toBe('image/jpeg');
+    expect(storagePut?.headers['x-goog-meta-source']).toBe('d-universe-test');
+    expect(storagePut?.headers.authorization).toBeUndefined();
+    expect(storagePut?.rawBody).toBe('fake-jpeg-payload-bytes');
+
+    // Rejects invalid / relative presigned upload_url
+    await expect(
+      client.catalog.media.uploadBytes('unit', 'unit_1', {
+        filename: 'bad-url.jpg',
+        bytes: fakeJpeg,
+      }),
+    ).rejects.toThrow(TypeError);
+
+    // Direct JSON registration also works cleanly
     const jsonUploaded = await client.catalog.media.upload('unit', 'unit_1', {
       upload_key: 'uploads/abc',
       filename: 'signed.jpg',
