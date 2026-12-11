@@ -298,6 +298,7 @@ export function generateWebhooksSource(contract) {
 export async function generateOpenApiTypes(openapiPath) {
   const ast = await openapiTS(pathToFileURL(path.resolve(openapiPath)), {
     alphabetize: true,
+    emptyObjectsUnknown: true,
     exportType: true,
   });
   const header = [

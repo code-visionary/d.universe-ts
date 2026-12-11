@@ -44,14 +44,22 @@ jobs:
       - name: Check generated spec files are up to date
         run: pnpm run sync:spec:check
 
+      - name: Build packages
+        run: pnpm run build
+
+      - name: Verify every package.json export target exists on disk
+        run: pnpm run check:exports
+
       - name: Lint
         run: pnpm run lint
 
-      - name: Typecheck
+      - name: Typecheck packages and examples
         run: pnpm run typecheck
 
-      - name: Test
+      - name: Run unit, webhook vector, contract, and 122/122 coverage tests
         run: pnpm run test
 
-      - name: Build
-        run: pnpm run build
+      - name: Verify built ESM and CJS entrypoints
+        run: |
+          node --input-type=module -e "import { DUniverse, verifyWebhook, WebhookVerificationError } from './packages/api/dist/index.js'; import { verifyWebhook as whVerify, WebhookVerificationError as WhErr } from './packages/api/dist/webhooks.js'; if (typeof DUniverse !== 'function' || DUniverse.webhooks.verify !== verifyWebhook || verifyWebhook !== whVerify || WebhookVerificationError !== WhErr) process.exit(1);"
+          node --no-experimental-require-module -e "const api = require('./packages/api/dist/index.cjs'); const wh = require('./packages/api/dist/webhooks.cjs'); const core = require('./packages/core/dist/cjs/index.js'); const coreWh = require('./packages/core/dist/cjs/webhooks/index.js'); if (typeof api.DUniverse !== 'function' || api.DUniverse.webhooks.verify !== api.verifyWebhook || api.verifyWebhook !== wh.verifyWebhook || api.WebhookVerificationError !== wh.WebhookVerificationError || core.WebhookVerificationError !== coreWh.WebhookVerificationError) process.exit(1);"

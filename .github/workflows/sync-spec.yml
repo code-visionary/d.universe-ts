@@ -1,0 +1,163 @@
+name: Sync OpenAPI & Webhooks Spec
+
+on:
+  repository_dispatch:
+    types:
+      - universe-spec-updated
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: "Source repository containing the OpenAPI and webhooks contracts"
+        required: false
+        default: "code-visionary/dapp-api"
+        type: string
+      ref:
+        description: "Git ref or SHA in source_repo to sync from"
+        required: false
+        default: "main"
+        type: string
+      openapi_path:
+        description: "Path to dapp-api-universe.yml inside source_repo"
+        required: false
+        default: "docs/openapi/dapp-api-universe.yml"
+        type: string
+      webhooks_path:
+        description: "Path to dapp-api-universe-webhooks.json inside source_repo"
+        required: false
+        default: "docs/openapi/dapp-api-universe-webhooks.json"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-spec
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync d. Universe Contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DAPP_API_SPEC_READ_TOKEN: ${{ secrets.DAPP_API_SPEC_READ_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SOURCE_REPO: ${{ github.event.client_payload.source_repo || inputs.source_repo || 'code-visionary/dapp-api' }}
+      SOURCE_REF: ${{ github.event.client_payload.sha || github.event.client_payload.ref || inputs.ref || 'main' }}
+      OPENAPI_PATH: ${{ github.event.client_payload.openapi_path || inputs.openapi_path || 'docs/openapi/dapp-api-universe.yml' }}
+      WEBHOOKS_PATH: ${{ github.event.client_payload.webhooks_path || inputs.webhooks_path || 'docs/openapi/dapp-api-universe-webhooks.json' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate sync inputs and fetch contracts
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${DAPP_API_SPEC_READ_TOKEN}" ]]; then
+            echo "::error::DAPP_API_SPEC_READ_TOKEN secret is required to fetch contracts from ${SOURCE_REPO}."
+            exit 1
+          fi
+
+          if [[ "${SOURCE_REPO}" != "code-visionary/dapp-api" ]]; then
+            echo "::error::Untrusted source_repo '${SOURCE_REPO}' (only code-visionary/dapp-api is allowed)."
+            exit 1
+          fi
+
+          if [[ ! "${SOURCE_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${SOURCE_REF}" == *".."* ]] || [[ "${SOURCE_REF}" == *"//"* ]]; then
+            echo "::error::Invalid source ref '${SOURCE_REF}'."
+            exit 1
+          fi
+
+          for p in "${OPENAPI_PATH}" "${WEBHOOKS_PATH}"; do
+            if [[ ! "${p}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${p}" == *".."* ]] || [[ "${p}" == *"//"* ]]; then
+              echo "::error::Invalid contract path '${p}'."
+              exit 1
+            fi
+          done
+
+          node scripts/sync-openapi.mjs \
+            --from-github \
+            --repo "${SOURCE_REPO}" \
+            --ref "${SOURCE_REF}" \
+            --openapi-path "${OPENAPI_PATH}" \
+            --webhooks-path "${WEBHOOKS_PATH}"
+
+      - name: Check for contract diff
+        id: diff
+        run: |
+          if git diff --quiet && [[ -z "$(git status --porcelain)" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify build, types, lint, and tests
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        id: verify
+        run: |
+          pnpm run build
+          pnpm run check:deps
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test
+
+      - name: Open or update sync pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/sync-universe-spec"
+          SHORT_REF="${SOURCE_REF:0:12}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+          git checkout -B "${BRANCH}"
+          git add spec/ packages/core/src/webhooks/events.gen.ts packages/api/src/generated/schema.ts
+          git commit -m "chore(spec): sync d. Universe OpenAPI & webhook contracts (${SHORT_REF})"
+          git push --force-with-lease origin "${BRANCH}"
+
+          VERIFY_NOTE="All automated checks (including the 100% OpenAPI operation-coverage gate) passed."
+          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
+            VERIFY_NOTE="⚠️ Automated verification reported changes needed (e.g. newly added operations must be mapped in \`packages/api\`). See workflow logs."
+          fi
+
+          BODY=$(cat <<EOF
+          Automated contract sync triggered from \`${SOURCE_REPO}@${SOURCE_REF}\`.
+
+          - OpenAPI spec: \`${OPENAPI_PATH}\` -> \`spec/dapp-api-universe.yml\` & \`packages/api/src/generated/schema.ts\`
+          - Webhooks contract: \`${WEBHOOKS_PATH}\` -> \`spec/dapp-api-universe-webhooks.json\` & \`packages/core/src/webhooks/events.gen.ts\`
+
+          ${VERIFY_NOTE}
+          EOF
+          )
+
+          EXISTING_PR=$(gh pr list --base main --head "${BRANCH}" --state open --json number -q '.[0].number // empty')
+          if [[ -n "${EXISTING_PR}" ]]; then
+            gh pr edit "${EXISTING_PR}" --title "chore(spec): sync d. Universe contracts (${SHORT_REF})" --body "${BODY}"
+          else
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(spec): sync d. Universe contracts (${SHORT_REF})" \
+              --body "${BODY}"
+          fi
