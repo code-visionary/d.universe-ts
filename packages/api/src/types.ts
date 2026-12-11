@@ -1,4 +1,3 @@
-import type { QueryParams } from '@code-visionary/d-universe-core';
 import type { components, operations, paths } from './generated/schema.js';
 
 export type { components, operations, paths };
@@ -10,7 +9,7 @@ export type Schemas = components['schemas'];
 export type OpQuery<K extends keyof operations> = operations[K] extends {
   parameters: { query?: infer Q };
 }
-  ? NonNullable<Q> & QueryParams
+  ? NonNullable<Q>
   : never;
 
 /** Extract the `application/json` request body type of an OpenAPI operation. */

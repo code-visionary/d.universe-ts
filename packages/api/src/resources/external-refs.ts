@@ -1,6 +1,9 @@
 import type { PageIterable, RequestOptions } from '@code-visionary/d-universe-core';
-import type { OpJsonBody, OpListItem, OpQuery } from '../types.js';
+import type { OpJsonBody, OpListItem, OpQuery, operations } from '../types.js';
 import { BaseResource } from './base.js';
+
+export type ExternalRefEntityType =
+  operations['DeleteCurrentIntegrationExternalRef']['parameters']['path']['entityType'];
 
 /** Integration-scoped external reference mapping endpoints (4 operations). */
 export class ExternalRefsResource extends BaseResource {
@@ -39,7 +42,11 @@ export class ExternalRefsResource extends BaseResource {
   }
 
   /** Delete a single external reference mapping (`DeleteCurrentIntegrationExternalRef`). */
-  delete(entityType: string, externalId: string, options?: RequestOptions): Promise<void> {
+  delete(
+    entityType: ExternalRefEntityType,
+    externalId: string,
+    options?: RequestOptions,
+  ): Promise<void> {
     return this.requestVoid({
       ...options,
       method: 'DELETE',

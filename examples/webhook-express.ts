@@ -33,6 +33,7 @@ export function createUniverseWebhookHandler(webhookSecret: string) {
         res.status(401).json({ error: error.reason, message: error.message });
         return;
       }
+      console.error('Unexpected error verifying d. Universe webhook:', error);
       res.status(500).json({ error: 'internal_error' });
       return;
     }

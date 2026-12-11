@@ -51,7 +51,7 @@ export class ContentCategoriesResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/content-categories/${this.encode(id)}/properties`,
-      query,
+      query: this.query(query),
     });
   }
 }
@@ -89,7 +89,7 @@ export class PropertiesResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/properties/${this.encode(id)}`,
-      query,
+      query: this.query(query),
     });
   }
 
@@ -103,7 +103,7 @@ export class PropertiesResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/properties/${this.encode(id)}/main-color`,
-      query,
+      query: this.query(query),
     });
   }
 
@@ -436,7 +436,7 @@ export class UnitsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/units/${this.encode(id)}/slug-availability`,
-      query,
+      query: this.query(query),
     });
   }
 
@@ -505,7 +505,7 @@ export class UnitFulfillmentSettingsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/units/${this.encode(unitId)}/fulfillment-settings/capacity-conflicts`,
-      query,
+      query: this.query(query),
     });
   }
 }
@@ -583,7 +583,7 @@ export class PricesResource extends BaseResource {
     query?: OpQuery<'ListAdminPrices'>,
     options?: RequestOptions,
   ): PageIterable<OpListItem<'ListAdminPrices'>> {
-    return this.paginate('/api/v1/prices', query, options);
+    return this.paginate('/api/v1/prices', query, options, ['ids', 'city_ids', 'hub_ids']);
   }
 
   /** Create a price (`CreateAdminPrice`). */
@@ -630,7 +630,7 @@ export class MediaResource extends BaseResource {
     query?: OpQuery<'ListAdminEntitiesMedia'>,
     options?: RequestOptions,
   ): PageIterable<OpListItem<'ListAdminEntitiesMedia'>> {
-    return this.paginate('/api/v1/media', query, options);
+    return this.paginate('/api/v1/media', query, options, ['entity_ids', 'media_categories']);
   }
 
   /** List media attached to a specific entity (`ListAdminEntityMedia`). */
@@ -644,6 +644,7 @@ export class MediaResource extends BaseResource {
       `/api/v1/media/entity/${this.encode(entityType)}/${this.encode(entityId)}`,
       query,
       options,
+      ['mediaCategories'],
     );
   }
 
@@ -657,6 +658,7 @@ export class MediaResource extends BaseResource {
       ...options,
       method: 'DELETE',
       path: `/api/v1/media/entity/${this.encode(entityType)}/${this.encode(entityId)}`,
+      responseType: 'void',
     });
   }
 
@@ -709,6 +711,7 @@ export class MediaResource extends BaseResource {
       method: 'PUT',
       path: `/api/v1/media/entity/${this.encode(entityType)}/${this.encode(entityId)}/reorder`,
       body,
+      responseType: 'void',
     });
   }
 
@@ -748,6 +751,7 @@ export class MediaResource extends BaseResource {
       ...options,
       method: 'DELETE',
       path: `/api/v1/media/${this.encode(id)}`,
+      responseType: 'void',
     });
   }
 

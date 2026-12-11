@@ -27,7 +27,7 @@ export class AgendasResource extends BaseResource {
     });
   }
 
-  /** Replace an agenda's availability windows and exceptions (`ReplaceAdminAgendaAvailability`). */
+  /** Replace an agenda's availability windows and availability exceptions (`ReplaceAdminAgendaAvailability`). */
   replaceAvailability(
     id: string,
     body: OpJsonBody<'ReplaceAdminAgendaAvailability'>,
@@ -51,7 +51,7 @@ export class AgendasResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/hubs/${this.encode(hubId)}/agenda`,
-      query,
+      query: this.query(query),
     });
   }
 
@@ -61,7 +61,7 @@ export class AgendasResource extends BaseResource {
     query?: OpQuery<'ListAdminHubAgendas'>,
     options?: RequestOptions,
   ): PageIterable<OpListItem<'ListAdminHubAgendas'>> {
-    return this.paginate(`/api/v1/hubs/${this.encode(hubId)}/agendas`, query, options);
+    return this.paginate(`/api/v1/hubs/${this.encode(hubId)}/agendas`, query, options, ['status']);
   }
 
   /** Summarize attendant commissions over a date range (`SummarizeAdminAttendantCommissions`). */
@@ -73,7 +73,7 @@ export class AgendasResource extends BaseResource {
       ...options,
       method: 'GET',
       path: '/api/v1/attendant-commissions/summary',
-      query,
+      query: this.query(query),
     });
   }
 }

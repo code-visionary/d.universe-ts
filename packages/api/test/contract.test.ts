@@ -78,7 +78,7 @@ describe('DUniverse HTTP contract tests', () => {
           access_token: `tok_${tokenIssuances}`,
           token_type: 'Bearer',
           expires_in: 900,
-          scope: form.get('scope') ?? 'read:orders write:stock',
+          scope: form.get('scope') ?? 'read:orders update:stock',
         });
         return;
       }
@@ -128,6 +128,26 @@ describe('DUniverse HTTP contract tests', () => {
             offset,
             has_more: offset + slice.length < allOrders.length,
           },
+        });
+        return;
+      }
+
+      if (method === 'GET' && parsedUrl.pathname === '/api/v1/orders/ord_1') {
+        sendJson(res, 200, {
+          code: 200,
+          message: 'OK',
+          data: { id: 'ord_1', status: 'completed' },
+          metadata: {},
+        });
+        return;
+      }
+
+      if (method === 'GET' && parsedUrl.pathname === '/api/v1/prices') {
+        sendJson(res, 200, {
+          code: 200,
+          message: 'OK',
+          data: [],
+          metadata: { total: 0, limit: 20, offset: 0, has_more: false },
         });
         return;
       }
@@ -256,7 +276,7 @@ describe('DUniverse HTTP contract tests', () => {
       clientId: 'erp_client',
       clientSecret: 'erp_secret',
       baseUrl,
-      scopes: ['read:orders', 'write:stock'],
+      scopes: ['read:orders', 'update:stock'],
       sleep: async () => undefined,
     });
 
@@ -364,17 +384,66 @@ describe('DUniverse HTTP contract tests', () => {
       (err: unknown) => err instanceof NotFoundError && err.key === 'ORDER_NOT_FOUND',
     );
 
-    // Raw escape hatch (typed OpenAPI + arbitrary future endpoint)
+    // Raw escape hatch (typed OpenAPI + CSV auto-detection + arbitrary future endpoint)
     const rawOrderPage = await client.raw.request('get', '/api/v1/orders', {
       query: { limit: 1, offset: 0 },
     });
     expect(rawOrderPage.data).toHaveLength(1);
+
+    const rawCsv = await client.raw.request('get', '/api/v1/hubs/{id}/finance/statement.csv', {
+      pathParams: { id: 'hub_1' },
+    });
+    expect(rawCsv).toBe('posting_at,amount_cents\n2026-12-11T12:00:00Z,15000\n');
 
     const future = await client.raw.fetch<{ experimental: boolean }>({
       method: 'GET',
       path: '/api/v1/future-endpoint',
     });
     expect(future).toEqual({ experimental: true });
+  });
+
+  it('serializes explode:false array params as comma-separated values, rejects dot-segment paths & non-integer limits, and enforces excess-property checks', async () => {
+    const client = new DUniverse({
+      clientId: 'erp_client',
+      clientSecret: 'erp_secret',
+      baseUrl,
+      sleep: async () => undefined,
+    });
+
+    // explode: false -> single comma-separated query param (`include=hub,status_history`)
+    await client.orders.get('ord_1', { include: ['hub', 'status_history'] });
+    const orderGetReq = recorded.filter((r) => r.url.startsWith('/api/v1/orders/ord_1?')).at(-1);
+    expect(orderGetReq).toBeDefined();
+    const orderGetParams = new URL(orderGetReq!.url, baseUrl).searchParams;
+    expect(orderGetParams.getAll('include')).toEqual(['hub,status_history']);
+
+    // explode: false on paginated list (`hub_ids=h1,h2`)
+    await client.catalog.prices.list({ hub_ids: ['h1', 'h2'], city_ids: ['c1', 'c2'] }).page();
+    const pricesReq = recorded.filter((r) => r.url.startsWith('/api/v1/prices?')).at(-1);
+    expect(pricesReq).toBeDefined();
+    const pricesParams = new URL(pricesReq!.url, baseUrl).searchParams;
+    expect(pricesParams.getAll('hub_ids')).toEqual(['h1,h2']);
+    expect(pricesParams.getAll('city_ids')).toEqual(['c1,c2']);
+
+    // Path traversal / empty segment rejection
+    expect(() => client.orders.get('')).toThrow(TypeError);
+    expect(() => client.orders.get('.')).toThrow(TypeError);
+    expect(() => client.orders.get('..')).toThrow(TypeError);
+    expect(() => client.externalRefs.delete('variant', '..')).toThrow(TypeError);
+
+    // Non-integer pagination limit / offset throws RangeError instead of silently falling back
+    expect(() => client.orders.list({ limit: 1.5 })).toThrow(RangeError);
+    expect(() => client.orders.list({ offset: Number.NaN })).toThrow(RangeError);
+
+    // Typed interface query filter works without index signature, while bogus keys fail typecheck
+    interface OrderFilter {
+      limit?: number;
+    }
+    const filter: OrderFilter = { limit: 1 };
+    expect(await client.orders.list(filter).page()).toBeDefined();
+
+    // @ts-expect-error excess query property must be rejected by OpQuery
+    client.orders.list({ bogus_unknown_param: true });
   });
 
   it('re-exports DUniverse.webhooks.verify matching all 8 contract vectors', async () => {

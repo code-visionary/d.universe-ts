@@ -1,17 +1,16 @@
 /**
  * Lazy AsyncIterable auto-pagination over d. Universe orders.
  *
- * Run with:
- *   D_UNIVERSE_CLIENT_ID=... D_UNIVERSE_CLIENT_SECRET=... npx tsx examples/orders-pagination.ts
+ * Exported as `acknowledgeNewOrders(hubIds)` for direct reuse in ERP polling jobs.
  */
 import { DUniverse } from '@code-visionary/d-universe-api';
 
-export async function acknowledgePendingPaidOrders(hubIds: readonly string[]): Promise<number> {
+export async function acknowledgeNewOrders(hubIds: readonly string[]): Promise<number> {
   const client = new DUniverse({
     clientId: process.env.D_UNIVERSE_CLIENT_ID ?? '',
     clientSecret: process.env.D_UNIVERSE_CLIENT_SECRET ?? '',
     environment: 'production',
-    scopes: ['read:orders', 'update:orders'],
+    scopes: ['read:orders', 'acknowledge:orders'],
   });
 
   let acknowledgedCount = 0;

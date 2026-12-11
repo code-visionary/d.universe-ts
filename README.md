@@ -40,7 +40,7 @@ const universe = new DUniverse({
   clientId: process.env.D_UNIVERSE_CLIENT_ID!,
   clientSecret: process.env.D_UNIVERSE_CLIENT_SECRET!,
   environment: 'production', // or 'staging', or custom `baseUrl`
-  scopes: ['read:orders', 'write:stock', 'read:external_refs'], // optional downscoping
+  scopes: ['read:orders', 'acknowledge:orders', 'update:stock'], // optional downscoping
 });
 ```
 

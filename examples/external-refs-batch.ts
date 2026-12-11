@@ -14,7 +14,6 @@ export async function syncVariantExternalRefs(
     clientId: process.env.D_UNIVERSE_CLIENT_ID ?? '',
     clientSecret: process.env.D_UNIVERSE_CLIENT_SECRET ?? '',
     environment: 'staging',
-    scopes: ['read:external_refs', 'write:external_refs'],
   });
 
   // Upsert up to 100 mappings atomically in one call.

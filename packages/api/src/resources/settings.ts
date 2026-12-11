@@ -4,7 +4,7 @@ import { BaseResource } from './base.js';
 
 /** Hub operational settings, availability, fulfillment methods, and work-area endpoints (17 operations). */
 export class SettingsResource extends BaseResource {
-  /** List schedule exceptions across hubs (`ListAdminHubSettingsExceptions`). */
+  /** List availability exceptions across hubs (`ListAdminHubSettingsExceptions`). */
   listExceptions(
     query?: OpQuery<'ListAdminHubSettingsExceptions'>,
     options?: RequestOptions,
@@ -12,7 +12,7 @@ export class SettingsResource extends BaseResource {
     return this.paginate('/api/v1/settings/exceptions', query, options);
   }
 
-  /** Get a single schedule exception (`GetAdminHubSettingsException`). */
+  /** Get a single availability exception (`GetAdminHubSettingsException`). */
   getException(
     id: string,
     options?: RequestOptions,
@@ -24,7 +24,7 @@ export class SettingsResource extends BaseResource {
     });
   }
 
-  /** Update a single schedule exception (`UpdateAdminHubSettingsException`). */
+  /** Update a single availability exception (`UpdateAdminHubSettingsException`). */
   updateException(
     id: string,
     body: OpJsonBody<'UpdateAdminHubSettingsException'>,
@@ -110,7 +110,7 @@ export class SettingsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/settings/${this.encode(hubId)}`,
-      query,
+      query: this.query(query, ['include']),
     });
   }
 
@@ -128,7 +128,7 @@ export class SettingsResource extends BaseResource {
     });
   }
 
-  /** Replace a hub's availability windows and exceptions (`ReplaceAdminHubAvailability`). */
+  /** Replace a hub's availability windows and availability exceptions (`ReplaceAdminHubAvailability`). */
   replaceAvailability(
     hubId: string,
     body: OpJsonBody<'ReplaceAdminHubAvailability'>,
@@ -139,7 +139,7 @@ export class SettingsResource extends BaseResource {
       ...options,
       method: 'PUT',
       path: `/api/v1/settings/${this.encode(hubId)}/availability`,
-      query,
+      query: this.query(query),
       body,
     });
   }
@@ -155,7 +155,7 @@ export class SettingsResource extends BaseResource {
       ...options,
       method: 'PUT',
       path: `/api/v1/settings/${this.encode(hubId)}/methods`,
-      query,
+      query: this.query(query),
       body,
     });
   }
@@ -170,7 +170,7 @@ export class SettingsResource extends BaseResource {
       ...options,
       method: 'DELETE',
       path: `/api/v1/settings/${this.encode(hubId)}/work-area`,
-      query,
+      query: this.query(query),
     });
   }
 

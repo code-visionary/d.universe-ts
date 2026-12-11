@@ -38,6 +38,7 @@ export default {
       if (error instanceof WebhookVerificationError) {
         return Response.json({ error: error.reason, message: error.message }, { status: 401 });
       }
+      console.error('Unexpected error verifying d. Universe webhook:', error);
       return Response.json({ error: 'internal_error' }, { status: 500 });
     }
   },

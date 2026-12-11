@@ -5,8 +5,8 @@
     "paths": {
       "@code-visionary/d-universe-api": ["../packages/api/dist/index.d.ts"],
       "@code-visionary/d-universe-api/webhooks": ["../packages/api/dist/webhooks.d.ts"],
-      "@code-visionary/d-universe-core": ["../packages/core/dist/index.d.ts"],
-      "@code-visionary/d-universe-core/webhooks": ["../packages/core/dist/webhooks/index.d.ts"]
+      "@code-visionary/d-universe-core": ["../packages/core/dist/esm/index.d.ts"],
+      "@code-visionary/d-universe-core/webhooks": ["../packages/core/dist/esm/webhooks/index.d.ts"]
     }
   },
   "include": ["./**/*.ts"]

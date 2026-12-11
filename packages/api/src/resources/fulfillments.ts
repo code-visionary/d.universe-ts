@@ -12,7 +12,7 @@ export class FulfillmentsResource extends BaseResource {
     return this.paginate('/api/v1/fulfillments', query, options);
   }
 
-  /** Get the currently active fulfillment assigned to an attendant/courier (`GetCurrentAdminFulfillmentByAssignee`). */
+  /** Get the currently active fulfillment assigned to an attendant or delivery personnel (`GetCurrentAdminFulfillmentByAssignee`). */
   getCurrentByAssignee(
     assigneeId: string,
     options?: RequestOptions,
@@ -33,7 +33,7 @@ export class FulfillmentsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: '/api/v1/fulfillments/counts',
-      query,
+      query: this.query(query),
     });
   }
 
@@ -47,7 +47,7 @@ export class FulfillmentsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/fulfillments/${this.encode(id)}`,
-      query,
+      query: this.query(query, ['include']),
     });
   }
 
@@ -79,7 +79,7 @@ export class FulfillmentsResource extends BaseResource {
     });
   }
 
-  /** Assign or unassign an attendant/courier on a fulfillment (`AssignAdminFulfillment`). */
+  /** Assign or unassign an attendant or delivery personnel on a fulfillment (`AssignAdminFulfillment`). */
   assign(
     id: string,
     body: OpJsonBody<'AssignAdminFulfillment'>,
@@ -140,7 +140,7 @@ export class FulfillmentsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/fulfillments/${this.encode(id)}/start-times`,
-      query,
+      query: this.query(query),
     });
   }
 

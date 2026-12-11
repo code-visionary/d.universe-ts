@@ -31,7 +31,7 @@ export class HubsResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/hubs/${this.encode(id)}/dashboard`,
-      query,
+      query: this.query(query),
     });
   }
 }

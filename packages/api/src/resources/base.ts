@@ -1,6 +1,7 @@
 import {
   PageIterable,
   type PaginatedEnvelopeRaw,
+  type QueryParamValue,
   type QueryParams,
   type RequestOptions,
   type Transport,
@@ -27,7 +28,42 @@ export abstract class BaseResource {
   }
 
   protected encode(segment: string): string {
+    const trimmed = segment.trim();
+    if (trimmed.length === 0 || trimmed === '.' || trimmed === '..') {
+      throw new TypeError(`Invalid URL path parameter segment: "${segment}".`);
+    }
     return encodeURIComponent(segment);
+  }
+
+  /**
+   * Convert a typed OpenAPI query object into transport `QueryParams`, joining any
+   * `explode: false` array parameters with commas as required by `dapp-api`.
+   */
+  protected query(params?: object, commaKeys?: readonly string[]): QueryParams | undefined {
+    if (!params) {
+      return undefined;
+    }
+
+    const commaSet = commaKeys && commaKeys.length > 0 ? new Set(commaKeys) : undefined;
+    const normalized: Record<string, QueryParamValue> = {};
+
+    for (const [key, value] of Object.entries(params as Record<string, QueryParamValue>)) {
+      if (value === undefined || value === null) {
+        continue;
+      }
+      if (commaSet?.has(key) && Array.isArray(value)) {
+        const items = value
+          .filter((item) => item !== undefined && item !== null)
+          .map((item) => String(item));
+        if (items.length > 0) {
+          normalized[key] = items.join(',');
+        }
+      } else {
+        normalized[key] = value;
+      }
+    }
+
+    return normalized;
   }
 
   protected async requestData<T>(request: TransportRequest): Promise<T> {
@@ -46,15 +82,14 @@ export abstract class BaseResource {
 
   protected paginate<T>(
     path: string,
-    query?: QueryParams,
+    query?: object,
     options?: RequestOptions,
+    commaKeys?: readonly string[],
   ): PageIterable<T> {
-    const initialLimit =
-      typeof query?.limit === 'number' && Number.isInteger(query.limit) ? query.limit : undefined;
-    const initialOffset =
-      typeof query?.offset === 'number' && Number.isInteger(query.offset)
-        ? query.offset
-        : undefined;
+    const record = query as Record<string, unknown> | undefined;
+    const initialLimit = typeof record?.limit === 'number' ? record.limit : undefined;
+    const initialOffset = typeof record?.offset === 'number' ? record.offset : undefined;
+    const baseQuery = this.query(query, commaKeys);
 
     return new PageIterable<T>(
       async ({ limit, offset }) => {
@@ -63,7 +98,7 @@ export abstract class BaseResource {
           method: 'GET',
           path,
           query: {
-            ...query,
+            ...baseQuery,
             limit,
             offset,
           },

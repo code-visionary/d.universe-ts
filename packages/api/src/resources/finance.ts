@@ -32,7 +32,7 @@ export class FinanceResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/hubs/${this.encode(hubId)}/finance/statement.csv`,
-      query,
+      query: this.query(query),
       responseType: 'text',
       headers: {
         Accept: 'text/csv',

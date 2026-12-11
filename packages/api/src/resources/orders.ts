@@ -22,7 +22,7 @@ export class OrdersResource extends BaseResource {
       ...options,
       method: 'GET',
       path: `/api/v1/orders/${this.encode(id)}`,
-      query,
+      query: this.query(query, ['include']),
     });
   }
 
@@ -73,7 +73,7 @@ export class OrdersResource extends BaseResource {
       ...options,
       method: 'GET',
       path: '/api/v1/sales-rep-commissions/summary',
-      query,
+      query: this.query(query),
     });
   }
 }

@@ -24,7 +24,10 @@ export {
   VariantsResource,
 } from './resources/catalog.js';
 export { ClientsResource } from './resources/clients.js';
-export { ExternalRefsResource } from './resources/external-refs.js';
+export {
+  type ExternalRefEntityType,
+  ExternalRefsResource,
+} from './resources/external-refs.js';
 export { FinanceResource } from './resources/finance.js';
 export { FulfillmentsResource } from './resources/fulfillments.js';
 export { HubsResource } from './resources/hubs.js';

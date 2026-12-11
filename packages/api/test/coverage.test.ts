@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { DUniverse } from '../src/client.js';
+import type { ExternalRefEntityType } from '../src/resources/external-refs.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const SPEC_PATH = path.join(ROOT_DIR, 'spec/dapp-api-universe.yml');
@@ -159,7 +160,7 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
         .page(),
       client.externalRefs.upsertBatch(body()),
       client.externalRefs.lookup(body()),
-      client.externalRefs.delete(ENTITY_TYPE, EXTERNAL_ID),
+      client.externalRefs.delete(ENTITY_TYPE as ExternalRefEntityType, EXTERNAL_ID),
 
       // Catalog: Categories (2)
       client.catalog.categories

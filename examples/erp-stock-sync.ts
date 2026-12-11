@@ -1,8 +1,7 @@
 /**
  * Idempotent ERP -> d. Universe stock reconciliation example.
  *
- * Run with:
- *   D_UNIVERSE_CLIENT_ID=... D_UNIVERSE_CLIENT_SECRET=... npx tsx examples/erp-stock-sync.ts
+ * Exported as `syncErpStock(snapshots)` so you can import it directly into a worker or cron job.
  */
 import { ConflictError, DUniverse } from '@code-visionary/d-universe-api';
 
@@ -17,7 +16,9 @@ export async function syncErpStock(snapshots: readonly ErpStockSnapshot[]): Prom
     clientId: process.env.D_UNIVERSE_CLIENT_ID ?? '',
     clientSecret: process.env.D_UNIVERSE_CLIENT_SECRET ?? '',
     environment: 'staging',
-    scopes: ['read:external_refs', 'write:stock'],
+    // External Refs endpoints are integration-scoped (no extra OAuth scope required);
+    // `update:stock` covers `stock.reconcile`.
+    scopes: ['update:stock'],
   });
 
   // 1. Resolve ERP SKUs -> d.App variant UUIDs in one batch lookup.
