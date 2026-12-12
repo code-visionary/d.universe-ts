@@ -15,6 +15,9 @@ This repository is a public MIT-licensed `pnpm` workspace monorepo structured ar
 
 Requires Node.js >= 20 and `pnpm` (via `corepack enable`).
 
+Nix users can load the pinned Node 22 + `pnpm` environment with `nix develop`
+(or `echo "use flake" > .envrc && direnv allow`).
+
 ```bash
 pnpm install
 pnpm run lint
