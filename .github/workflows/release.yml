@@ -1,29 +1,198 @@
 name: Release
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      first_release_version:
+        description: Initial SemVer tag to create when no v* release tag exists yet
+        default: v0.1.0
+        required: false
+        type: string
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
-
+# One release at a time so SemVer tags and npm publishes never interleave.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Version Packages & Publish to npm (OIDC Trusted Publishing)
+  validate:
+    name: Validate Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+
     steps:
+      - name: Guard main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Production releases must run from main."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check zero third-party runtime dependencies
+        run: pnpm run check:deps
+
+      - name: Check generated spec files are up to date
+        run: pnpm run sync:spec:check
+
+      - name: Build packages
+        run: pnpm run build
+
+      - name: Verify every package.json export target exists on disk
+        run: pnpm run check:exports
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Typecheck packages and examples
+        run: pnpm run typecheck
+
+      - name: Run unit, webhook vector, contract, and 122/122 coverage tests
+        run: pnpm run test
+
+      - name: Verify built ESM and CJS entrypoints
+        run: |
+          node --input-type=module -e "import { DUniverse, verifyWebhook, WebhookVerificationError } from './packages/api/dist/index.js'; import { verifyWebhook as whVerify, WebhookVerificationError as WhErr } from './packages/api/dist/webhooks.js'; if (typeof DUniverse !== 'function' || DUniverse.webhooks.verify !== verifyWebhook || verifyWebhook !== whVerify || WebhookVerificationError !== WhErr) process.exit(1);"
+          node --no-experimental-require-module -e "const api = require('./packages/api/dist/index.cjs'); const wh = require('./packages/api/dist/webhooks.cjs'); const core = require('./packages/core/dist/cjs/index.js'); const coreWh = require('./packages/core/dist/cjs/webhooks/index.js'); if (typeof api.DUniverse !== 'function' || api.DUniverse.webhooks.verify !== api.verifyWebhook || api.verifyWebhook !== wh.verifyWebhook || api.WebhookVerificationError !== wh.WebhookVerificationError || core.WebhookVerificationError !== coreWh.WebhookVerificationError) process.exit(1);"
+
+  tag:
+    name: Create SemVer Tag
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      created: ${{ steps.version.outputs.created }}
+      version: ${{ steps.version.outputs.version }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Guard main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Production releases must run from main."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --force --tags origin
+
+      - name: Find release tag at HEAD
+        id: head_tag
+        run: |
+          version="$(git tag --points-at HEAD --list 'v[0-9]*' | sort -V | tail -n 1)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Find latest release tag
+        id: latest_tag
+        if: steps.head_tag.outputs.version == ''
+        run: |
+          if git describe --tags --match 'v[0-9]*' --abbrev=0 >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create first release tag
+        id: first_release
+        if: steps.head_tag.outputs.version == '' && steps.latest_tag.outputs.exists == 'false'
+        env:
+          FIRST_RELEASE_VERSION: ${{ inputs.first_release_version || 'v0.1.0' }}
+        run: |
+          set -euo pipefail
+          version="$FIRST_RELEASE_VERSION"
+          semver_re='^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$version" =~ $semver_re ]]; then
+            echo "first_release_version must be SemVer, e.g. v0.1.0"
+            exit 1
+          fi
+          version="v${version#v}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$version" -m "Release $version"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Create semantic release tag
+        id: semantic_release
+        if: steps.head_tag.outputs.version == '' && steps.latest_tag.outputs.exists == 'true'
+        uses: cocogitto/cocogitto-action@v3
+        with:
+          check: false
+          check-latest-tag-only: true
+          git-user: github-actions[bot]
+          git-user-email: 41898282+github-actions[bot]@users.noreply.github.com
+          release: true
+
+      - name: Resolve version
+        id: version
+        env:
+          HEAD_TAG: ${{ steps.head_tag.outputs.version }}
+          FIRST_RELEASE_TAG: ${{ steps.first_release.outputs.version }}
+          SEMANTIC_RELEASE_TAG: ${{ steps.semantic_release.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$HEAD_TAG"
+          created="false"
+          if [ -z "$version" ]; then
+            version="$FIRST_RELEASE_TAG"
+            created="true"
+          fi
+          if [ -z "$version" ]; then
+            version="$SEMANTIC_RELEASE_TAG"
+            created="true"
+          fi
+          if [ -z "$version" ]; then
+            echo "No release version was created."
+            exit 1
+          fi
+          semver_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$version" =~ $semver_re ]]; then
+            echo "Resolved release tag is not valid SemVer: $version"
+            exit 1
+          fi
+          echo "created=${created}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Push release tag
+        if: steps.version.outputs.created == 'true'
+        env:
+          TAG_NAME: ${{ steps.version.outputs.version }}
+        run: git push origin "$TAG_NAME"
+
+  publish:
+    name: Publish to npm (OIDC Trusted Publishing)
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.version }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -40,23 +209,164 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify release gates
+      - name: Stamp release version
+        env:
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: node scripts/stamp-version.mjs "$TAG_NAME"
+
+      - name: Build and verify stamped packages
         run: |
-          pnpm run check:deps
-          pnpm run sync:spec:check
           pnpm run build
           pnpm run check:exports
-          pnpm run lint
-          pnpm run typecheck
+          pnpm run check:deps
           pnpm run test
 
-      - name: Create Release Pull Request or Publish via npm OIDC (--provenance)
-        uses: changesets/action@v1
-        with:
-          version: pnpm run version-packages
-          publish: pnpm run release
-          title: "chore(release): version packages"
-          commit: "chore(release): version packages"
+      - name: Publish packages to npm via OIDC (--provenance)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="${TAG_NAME#v}"
+
+          is_published() {
+            local pkg="$1"
+            local out
+            if out="$(npm view "${pkg}@${version}" version 2>/dev/null)"; then
+              [[ "$(printf '%s' "$out" | tr -d '[:space:]')" == "$version" ]]
+              return
+            fi
+            return 1
+          }
+
+          if is_published "@code-visionary/d-universe-core" && is_published "@code-visionary/d-universe-api"; then
+            echo "Both @code-visionary/d-universe-core@${version} and @code-visionary/d-universe-api@${version} are already published on npm; skipping publish."
+            exit 0
+          fi
+
+          pnpm -r publish --access public --no-git-checks
+
+  github-release:
+    name: Publish GitHub Release
+    needs:
+      - tag
+      - publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --force --tags origin
+
+      - name: Generate release notes
+        env:
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          previous_tag="$(git describe --tags --match 'v[0-9]*' --abbrev=0 "${TAG_NAME}^" 2>/dev/null || true)"
+          if [ -n "$previous_tag" ]; then
+            range="${previous_tag}..${TAG_NAME}"
+          else
+            range="${TAG_NAME}"
+          fi
+
+          {
+            echo "## ${TAG_NAME}"
+            echo
+            git log --pretty='* %h %s' "$range"
+          } > GITHUB_RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: GITHUB_RELEASE_NOTES.md
+          tag_name: ${{ needs.tag.outputs.version }}
+
+  cleanup-release-tag:
+    name: Cleanup Release Tag
+    needs:
+      - tag
+      - publish
+      - github-release
+    if: ${{ always() && needs.tag.result == 'success' && needs.tag.outputs.created == 'true' && needs.publish.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag
+        env:
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          semver_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$TAG_NAME" =~ $semver_re ]]; then
+            echo "Refusing to delete non-SemVer tag: $TAG_NAME"
+            exit 1
+          fi
+
+      - name: Check whether version is already published on npm
+        id: npm_check
+        env:
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="${TAG_NAME#v}"
+
+          for pkg in "@code-visionary/d-universe-core" "@code-visionary/d-universe-api"; do
+            if out="$(npm view "${pkg}@${version}" version 2>&1)"; then
+              if [[ "$(printf '%s' "$out" | tr -d '[:space:]')" == "$version" ]]; then
+                echo "::warning::${pkg}@${version} is already published on npm; preserving tag ${TAG_NAME}."
+                echo "can_delete=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "::error::Unexpected npm view response for ${pkg}@${version}: ${out}; preserving tag ${TAG_NAME}."
+              exit 1
+            fi
+
+            if [[ "$out" != *"E404"* ]]; then
+              echo "::error::Could not verify npm status for ${pkg}@${version}: ${out}; preserving tag ${TAG_NAME}."
+              exit 1
+            fi
+          done
+
+          echo "Neither package version ${version} is published on npm; safe to clean up tag ${TAG_NAME}."
+          echo "can_delete=true" >> "$GITHUB_OUTPUT"
+
+      - name: Delete GitHub release if present
+        if: steps.npm_check.outputs.can_delete == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release delete "$TAG_NAME" --yes --cleanup-tag
+          else
+            echo "No GitHub release found for $TAG_NAME"
+          fi
+
+      - name: Delete remote tag if present
+        if: steps.npm_check.outputs.can_delete == 'true'
+        env:
+          TAG_NAME: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG_NAME}" >/dev/null; then
+            git push origin ":refs/tags/${TAG_NAME}"
+          else
+            echo "No remote tag found for $TAG_NAME"
+          fi
