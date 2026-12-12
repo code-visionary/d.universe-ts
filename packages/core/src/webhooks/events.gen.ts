@@ -329,7 +329,7 @@ export interface OrderPaidEventData {
   /** Prior order status when available. */
   readonly previous_status?: 'created' | 'processing' | 'completed' | 'cancelled' | 'expired';
   /** Current order status. */
-  readonly status: 'created' | 'processing' | 'completed' | 'cancelled' | 'expired';
+  readonly status: 'completed';
   /** Order total in minor currency units (cents). */
   readonly total_cent_amount: number;
   /** Discounted order total in minor currency units (cents). */
@@ -356,7 +356,7 @@ export interface OrderCancelledEventData {
   /** Prior order status when available. */
   readonly previous_status?: 'created' | 'processing' | 'completed' | 'cancelled' | 'expired';
   /** Current order status. */
-  readonly status: 'created' | 'processing' | 'completed' | 'cancelled' | 'expired';
+  readonly status: 'cancelled';
   /** Order total in minor currency units (cents). */
   readonly total_cent_amount: number;
   /** Discounted order total in minor currency units (cents). */
@@ -381,7 +381,7 @@ export interface OrderAcknowledgedEventData {
   /** Order UUID. */
   readonly order_id: string;
   /** Current order status. */
-  readonly status: 'created' | 'processing' | 'completed' | 'cancelled' | 'expired';
+  readonly status: 'completed';
   /** Order total in minor currency units (cents). */
   readonly total_cent_amount: number;
 }
