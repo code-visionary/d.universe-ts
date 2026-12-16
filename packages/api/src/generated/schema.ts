@@ -305,6 +305,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fulfillments/{id}/estimated-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or update an express delivery ETA
+         * @description Sets or updates estimated_delivery on a confirmed or on_the_way express delivery (ADR 0067). estimated_delivery must be strictly in the future, or 400 DELIVERY_INVALID_ESTIMATED_DELIVERY. A booking or a non-express delivery returns 422 DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED. A delivery that is not confirmed or on_the_way returns 400 DELIVERY_INVALID_STATUS_TRANSITION. Requires update:deliveries scoped to the delivery's hub: admins and hub/city managers may set or update while confirmed or on_the_way; assigned delivery personnel may update only while on_the_way. Updating estimated_delivery emits fulfillment_updated, pushes delivery_estimated_delivery_updated to the customer, and refreshes the customer's Live Activity/Live Update when on_the_way.
+         *
+         *     **Required permission:** `update:deliveries`.
+         */
+        put: operations["SetAdminFulfillmentEstimatedDelivery"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fulfillments/{id}/slot": {
         parameters: {
             query?: never;
@@ -380,7 +402,7 @@ export type paths = {
         };
         /**
          * List the start times a booking can move to
-         * @description Lists, soonest first, the start times on the hub-local day date that a confirmed booking can move to, keeping its duration and its frozen buffers: on agenda_id, or the agenda holding it, at a hub whose bookings hold agendas, and on the hub's booking capacity elsewhere. They run from now and none past the booking horizon; the units' lead time is not applied. Each has reasons, the conflicts a manager overrides to move the booking there (buffer, unit_capacity), empty when it fits. A time another booking occupies is not listed, and neither is the booking's own time on its own agenda. None is an empty list. An agenda that is inactive or does not perform the booking's services, or agenda_id at a hub booking on its own capacity, returns 400 AGENDA_NOT_ELIGIBLE. A booking that is not confirmed, or has started, returns 400 BOOKING_NOT_RESCHEDULABLE, and a delivery 422 FULFILLMENT_KIND_NOT_SUPPORTED. Requires update:bookings scoped to the booking's hub; attendants may not move bookings.
+         * @description Lists, soonest first, the start times on the hub-local day date that a confirmed booking can move to, keeping its duration and its frozen buffers: on agenda_id, or the agenda holding it, at a hub whose bookings hold agendas, and on the hub's booking capacity elsewhere. They run from now and none past the booking horizon; the units' lead time is not applied. Each has reasons, the conflicts a manager or authorized integration must override to move the booking there (buffer, unit_capacity), empty when it fits. A time another booking occupies is not listed, and neither is the booking's own time on its own agenda. None is an empty list. An agenda that is inactive or does not perform the booking's services, or agenda_id at a hub booking on its own capacity, returns 400 AGENDA_NOT_ELIGIBLE. A booking that is not confirmed, or has started, returns 400 BOOKING_NOT_RESCHEDULABLE, and a delivery 422 FULFILLMENT_KIND_NOT_SUPPORTED. Requires update:bookings scoped to the booking's hub; attendants may not move bookings.
          *
          *     **Required permission:** `update:bookings`.
          */
@@ -2420,9 +2442,14 @@ export type components = {
             at: string;
             /**
              * Format: uuid
-             * @description The user who overrode.
+             * @description The manager's user ID. Absent for an integration override.
              */
-            by: string;
+            by?: string;
+            /**
+             * Format: uuid
+             * @description The integration ID. Absent for a manager override.
+             */
+            by_integration_id?: string;
             conflicts: ("buffer" | "unit_capacity")[] | null;
         };
         AdminContentCategory: {
@@ -2508,7 +2535,7 @@ export type components = {
             /** @description When a delivery was delivered (its delivery_ended_at) or a booking completed. */
             completed_at?: string;
             confirmed_at?: string;
-            /** @description Set when a manager let the booking through a buffer or unit capacity conflict. */
+            /** @description Records a buffer or unit capacity override by a manager or an authorized integration. */
             conflict_override?: components["schemas"]["AdminConflictOverride"];
             customer_address_id?: string;
             customer_address_snapshot?: components["schemas"]["AdminAddress"];
@@ -2532,6 +2559,11 @@ export type components = {
             id: string;
             /** @enum {string} */
             kind: "delivery" | "booking";
+            /**
+             * Format: int64
+             * @description Express delivery only: longest unit lead_time_minutes among the delivery's units, surfaced as a preparation-time hint when setting estimated_delivery (ADR 0067).
+             */
+            max_unit_lead_time_minutes?: number;
             metadata: components["schemas"]["Metadata"];
             /**
              * @description A delivery is scheduled, express, pickup or sales_rep_pickup; a booking is in or out.
@@ -2690,7 +2722,7 @@ export type components = {
              * @description Minutes the fulfillment blocks before start_at, frozen when it was reserved. Draw them as preparation time; the customer does not see them.
              */
             before_buffer_minutes: number;
-            /** @description A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when. */
+            /** @description A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time. */
             conflict_overridden: boolean;
             customer_id: string;
             customer_name: string | null;
@@ -2755,7 +2787,7 @@ export type components = {
              * @description Minutes the fulfillment blocks before start_at, frozen when it was reserved. Draw them as preparation time; the customer does not see them.
              */
             before_buffer_minutes: number;
-            /** @description A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when. */
+            /** @description A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time. */
             conflict_overridden: boolean;
             customer_id: string;
             customer_name: string | null;
@@ -3214,6 +3246,11 @@ export type components = {
             low_stock_threshold: number;
             metadata: components["schemas"]["Metadata"];
             methods?: components["schemas"]["AdminHubSettingsByKindAdminHubSettingsMethodDetails"];
+            /**
+             * Format: int64
+             * @description Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it.
+             */
+            scheduled_delivery_lead_time_minutes: number;
             /** @description Whether shoppers see how many units are left of a variant low on stock. Off, they only see that it is low. */
             show_exact_stock_count: boolean;
             timezone: string;
@@ -3493,7 +3530,7 @@ export type components = {
             payment_id: string;
             /** @description The hub's picking marks on the order's line items, one per line item marked picked or out_of_stock. A line item of the order's cart without a mark is pending. Set them with PUT /api/v1/orders/{id}/line-items/{line_item_id}/picking. */
             picking_marks: components["schemas"]["AdminOrderPickingMark"][];
-            /** @description What the sales rep earns on the order, informative only: no money moves. Null until the order is paid, or when the order's cart was not built by an active sales rep at the hub. */
+            /** @description What the sales rep earns on the order, informative only: no money moves. Null until payment or if no active sales rep was credited at this hub. */
             sales_rep_commission: components["schemas"]["AdminSalesRepCommission"] | null;
             /**
              * @description Reservation expiry sets expired without changing payment status; only late payment completion can leave expired.
@@ -4052,7 +4089,7 @@ export type components = {
             rate_bps: number;
             /**
              * Format: uuid
-             * @description ID of the sales rep who built the order's guided cart.
+             * @description ID of the sales rep credited for a guided cart, code or shared link.
              */
             sales_rep_user_id: string;
             /**
@@ -4672,7 +4709,7 @@ export type components = {
          * @description Known Integration error keys with their HTTP statuses in x-error-statuses. Other string keys may be returned.
          * @enum {string}
          */
-        ErrorKey: "AGENDA_HOLDS_FUTURE_BOOKINGS" | "AGENDA_HOURS_OUTSIDE_HUB_HOURS" | "AGENDA_INVALID_COMMISSION_RATE" | "AGENDA_INVALID_NAME" | "AGENDA_INVALID_STATUS" | "AGENDA_NOT_ELIGIBLE" | "AGENDA_NOT_FOUND" | "AGENDA_NOT_FREE" | "AGENDA_UNIT_NOT_IN_HUB" | "AGENDA_VERSION_CONFLICT" | "ATTENDANT_COMMISSION_INVALID_PERIOD" | "BOOKING_CONFLICT" | "BOOKING_INVALID_STATUS_TRANSITION" | "BOOKING_NOT_MOVABLE" | "BOOKING_NOT_RESCHEDULABLE" | "BOOKING_SLOT_ALREADY_RESERVED" | "BOOKING_SLOT_NOT_FOUND" | "BOOKING_UNIT_AT_CAPACITY" | "CATEGORY_NOT_FOUND" | "CONTENT_CATEGORY_IS_MIRROR" | "CONTENT_CATEGORY_KIND_MISMATCH" | "CONTENT_CATEGORY_MUST_BE_LEAF" | "CONTENT_CATEGORY_NOT_FOUND" | "DELIVERY_INVALID_RECEIVER" | "DELIVERY_INVALID_STATUS_TRANSITION" | "DELIVERY_NOT_FOUND" | "DELIVERY_NOT_PAID" | "DELIVERY_NOT_READY_FOR_PICKUP" | "DELIVERY_NOT_RESCHEDULABLE" | "DELIVERY_PERSONNEL_HAS_ACTIVE_DELIVERY" | "DELIVERY_SLOT_ALREADY_RESERVED" | "DELIVERY_SLOT_NOT_FOUND" | "DELIVERY_VERSION_MISMATCH" | "DUPLICATE_ROW_ID" | "FORBIDDEN" | "FULFILLMENT_INVALID_KIND" | "FULFILLMENT_KIND_NOT_SUPPORTED" | "FULFILLMENT_NOT_FOUND" | "HUB_AGENDA_CONFIGURATION" | "HUB_CAPACITY_SOURCE_CONFLICT" | "HUB_CLIENT_NOT_FOUND" | "HUB_DASHBOARD_CONFIGURATION" | "HUB_FINANCE_ACCOUNT_NOT_FOUND" | "HUB_HAS_NO_ACTIVE_AGENDAS" | "HUB_LOCAL_UNITS_DISABLED" | "HUB_NOT_FOUND" | "HUB_NOT_IN_ORGANIZATION" | "HUB_PERSONNEL_NOT_DELIVERY_PERSONNEL" | "HUB_SETTINGS_CONFLICT" | "HUB_SETTINGS_DEFAULT_METHOD_DISABLED" | "HUB_SETTINGS_DUPLICATE_EXCEPTION_DATE" | "HUB_SETTINGS_DUPLICATE_METHOD" | "HUB_SETTINGS_EXCEPTION_CONFLICT" | "HUB_SETTINGS_EXCEPTION_NOT_FOUND" | "HUB_SETTINGS_INVALID_CANCELLATION_CUTOFF" | "HUB_SETTINGS_INVALID_CAPACITY_SOURCE" | "HUB_SETTINGS_INVALID_CLEANUP_GAP" | "HUB_SETTINGS_INVALID_DAY_OF_WEEK" | "HUB_SETTINGS_INVALID_KIND" | "HUB_SETTINGS_INVALID_LOCAL_DATE" | "HUB_SETTINGS_INVALID_LOW_STOCK_THRESHOLD" | "HUB_SETTINGS_INVALID_METHOD" | "HUB_SETTINGS_INVALID_PRICE" | "HUB_SETTINGS_INVALID_SLOT_CAPACITY" | "HUB_SETTINGS_INVALID_SLOT_MINUTES" | "HUB_SETTINGS_INVALID_TIMEZONE" | "HUB_SETTINGS_INVALID_TIME_RANGE" | "HUB_SETTINGS_INVALID_WEEKLY_CUTOFF" | "HUB_SETTINGS_METHOD_CONFLICT" | "HUB_SETTINGS_METHOD_NOT_FOUND" | "HUB_SETTINGS_MISSING_DEFAULT_METHOD" | "HUB_SETTINGS_MISSING_TIMEZONE" | "HUB_SETTINGS_MULTIPLE_DEFAULT_METHODS" | "HUB_SETTINGS_NOT_FOUND" | "HUB_SETTINGS_NO_ENABLED_METHOD" | "HUB_SETTINGS_PAST_EXCEPTION_DATE" | "HUB_SETTINGS_WINDOW_CONFLICT" | "HUB_SETTINGS_WINDOW_NOT_FOUND" | "HUB_SETTINGS_WINDOW_OVERLAP" | "HUB_WORK_AREA_BEYOND_REACH" | "HUB_WORK_AREA_CITY_WITHOUT_BORDER" | "HUB_WORK_AREA_CONFLICT" | "HUB_WORK_AREA_DUPLICATE_CITY" | "HUB_WORK_AREA_EXCLUDES_HUB" | "HUB_WORK_AREA_EXCLUDES_HUB_CITY" | "HUB_WORK_AREA_FEE_TOO_HIGH" | "HUB_WORK_AREA_HAS_HOLES" | "HUB_WORK_AREA_INVALID_CITY_ID" | "HUB_WORK_AREA_INVALID_CURRENCY" | "HUB_WORK_AREA_INVALID_GEOMETRY" | "HUB_WORK_AREA_INVALID_MAX_DISTANCE" | "HUB_WORK_AREA_INVALID_RADIUS" | "HUB_WORK_AREA_INVALID_RING" | "HUB_WORK_AREA_INVALID_SHAPE" | "HUB_WORK_AREA_MISSING_CITIES" | "HUB_WORK_AREA_MISSING_POLYGON" | "HUB_WORK_AREA_NEGATIVE_FEE" | "HUB_WORK_AREA_NOT_FOUND" | "HUB_WORK_AREA_OUTSIDE_BRAZIL" | "HUB_WORK_AREA_OVERLAPPING" | "HUB_WORK_AREA_SELF_INTERSECTING" | "HUB_WORK_AREA_TOO_LARGE" | "HUB_WORK_AREA_TOO_MANY_CITIES" | "HUB_WORK_AREA_TOO_MANY_VERTICES" | "HUB_WORK_AREA_UNEXPECTED_FIELD" | "INTEGRATION_EXTERNAL_REF_BATCH_EMPTY" | "INTEGRATION_EXTERNAL_REF_BATCH_TOO_LARGE" | "INTEGRATION_EXTERNAL_REF_CONFLICT" | "INTEGRATION_EXTERNAL_REF_DUPLICATE_IN_BATCH" | "INTEGRATION_EXTERNAL_REF_EXTERNAL_ID_REQUIRED" | "INTEGRATION_EXTERNAL_REF_EXTERNAL_ID_TOO_LONG" | "INTEGRATION_EXTERNAL_REF_INTERNAL_ID_ALREADY_MAPPED" | "INTEGRATION_EXTERNAL_REF_INTERNAL_ID_REQUIRED" | "INTEGRATION_EXTERNAL_REF_INVALID_ENTITY_TYPE" | "INTEGRATION_EXTERNAL_REF_LOOKUP_AMBIGUOUS" | "INTEGRATION_EXTERNAL_REF_LOOKUP_EMPTY" | "INTEGRATION_EXTERNAL_REF_LOOKUP_TOO_LARGE" | "INTEGRATION_EXTERNAL_REF_METADATA_INVALID" | "INTEGRATION_EXTERNAL_REF_NOT_FOUND" | "INTEGRATION_EXTERNAL_REF_ORG_SCOPE_REQUIRED" | "INTEGRATION_EXTERNAL_REF_TARGET_NOT_FOUND" | "INTEGRATION_TOKEN_INVALID" | "INTERNAL_SERVER_ERROR" | "INVALID_HUB_AGENDA_INPUT" | "INVALID_HUB_DASHBOARD_RANGE" | "INVALID_INPUT" | "INVALID_MEDIA_CATEGORY" | "INVALID_MEDIA_CONTENT_TYPE" | "INVALID_MEDIA_ENTITY_I_DS" | "INVALID_MEDIA_ENTITY_TYPE" | "INVALID_MEDIA_FILENAME" | "INVALID_MEDIA_FILE_SIZE" | "INVALID_MEDIA_ID" | "INVALID_MEDIA_TAG" | "INVALID_MEDIA_UPLOAD_BATCH" | "INVALID_ORDER_STATUS" | "INVALID_PICKING_STATUS" | "INVALID_PRICE" | "INVALID_UNIT_MISSING_NAME" | "LINE_ITEM_NOT_FOUND" | "MEDIA_CONFLICT" | "MEDIA_CTA_NOT_ALLOWED" | "MEDIA_INVALID_DISPLAY_ORDER" | "MEDIA_NOT_FOUND" | "MEDIA_OUTSIDE_PRIMARY_SLOT" | "MEDIA_RIVE_CANNOT_BE_PRIMARY" | "MEDIA_SLOT_CONFLICT" | "MEDIA_UPLOAD_NOT_FOUND" | "MEDIA_VARIANT_NOT_OF_UNIT" | "MEDIA_VARIANT_TAG_NOT_UNIT" | "ORDER_CONFLICT" | "ORDER_FULFILLMENT_STARTED" | "ORDER_NOT_FOUND" | "ORDER_NOT_PAID" | "ORG_PRICE_OVERRIDE_FORBIDDEN" | "ORG_UNIT_ALREADY_LINKED_AT_HUB" | "ORG_UNIT_CONFLICT" | "ORG_UNIT_CONTENT_CATEGORY_MISSING" | "ORG_UNIT_CONTENT_CATEGORY_NOT_FOUND" | "ORG_UNIT_DURATION_NOT_BOOKING" | "ORG_UNIT_INACTIVE" | "ORG_UNIT_INVALID_DURATION" | "ORG_UNIT_INVALID_FULFILLMENT_REQUIREMENT" | "ORG_UNIT_INVALID_KIND" | "ORG_UNIT_INVALID_STATUS" | "ORG_UNIT_LINK_INVALID_VARIANT_MAPPING" | "ORG_UNIT_LINK_KIND_MISMATCH" | "ORG_UNIT_MANAGED" | "ORG_UNIT_MISSING_DEFAULT_VARIANT" | "ORG_UNIT_MISSING_NAME" | "ORG_UNIT_NOT_FOUND" | "ORG_VARIANT_CONFLICT" | "ORG_VARIANT_DUPLICATE_BARCODE" | "ORG_VARIANT_DUPLICATE_DEFAULT" | "ORG_VARIANT_DUPLICATE_SKU" | "ORG_VARIANT_INACTIVE" | "ORG_VARIANT_INVALID_DURATION" | "ORG_VARIANT_INVALID_STATUS" | "ORG_VARIANT_MISSING_TITLE" | "ORG_VARIANT_NOT_ACTIVE" | "ORG_VARIANT_NOT_FOUND" | "PRICE_AMOUNT_NEGATIVE" | "PRICE_CONFLICT" | "PRICE_DISCOUNT_AMOUNT_GREATER_THAN_BASE_AMOUNT" | "PRICE_DISCOUNT_AMOUNT_NEGATIVE" | "PRICE_NOT_FOUND" | "PRICE_VALID_FROM_AFTER_VALID_UNTIL" | "PROPERTY_CLOSED_TO_NEW_VALUES" | "PROPERTY_INVALID" | "PROPERTY_KEY_TAKEN" | "PROPERTY_NOT_FOUND" | "PROPERTY_NOT_OFFERED_TO_HUB" | "PROPERTY_NOT_OFFERED_TO_ORGANIZATION" | "PROPERTY_USE_NOT_ALLOWED" | "PROPERTY_VALUE_INVALID" | "PROPERTY_VALUE_KEY_TAKEN" | "PROPERTY_VALUE_NOT_A_NAME" | "PROPERTY_VALUE_NOT_FOUND" | "PROPERTY_VALUE_TYPE_HAS_NO_VALUES" | "PROPERTY_VALUE_TYPE_MISMATCH" | "RICH_DESCRIPTION_CONFLICT" | "RICH_DESCRIPTION_INVALID" | "SALES_REP_COMMISSION_INVALID_PERIOD" | "SLOT_VIOLATES_SCHEDULING_CONSTRAINT" | "SLUG_INVALID" | "SLUG_RESERVED" | "STOCK_BALANCE_CONFLICT" | "STOCK_BALANCE_INVALID_QUANTITY" | "STOCK_BALANCE_NOT_FOUND" | "STOCK_BALANCE_OUT_OF_RANGE" | "STOCK_INVALID_LOW_STOCK_STATUS" | "STOCK_MOVEMENT_IDEMPOTENCY_KEY_TOO_LONG" | "STOCK_MOVEMENT_INVALID_QUANTITY" | "STOCK_MOVEMENT_INVALID_REASON" | "STOCK_MOVEMENT_KEY_CONFLICT" | "STOCK_MOVEMENT_MISSING_IDEMPOTENCY_KEY" | "STOCK_MOVEMENT_QUANTITY_TOO_LARGE" | "STOCK_RECONCILIATION_INVALID_ON_HAND" | "TEMPLATE_NOT_FOUND" | "UNAUTHORIZED" | "UNIT_ALREADY_LINKED_TO_ORG_UNIT" | "UNIT_CATEGORY_ACTIVE_MISSING" | "UNIT_CATEGORY_MUST_BE_DETAILED" | "UNIT_CATEGORY_TAXONOMY_MISMATCH" | "UNIT_CATEGORY_TOO_MANY" | "UNIT_CONFLICT" | "UNIT_CONTENT_CATEGORY_MISSING" | "UNIT_CONTENT_CATEGORY_NOT_FOUND" | "UNIT_DUPLICATE_OPTION" | "UNIT_FULFILLMENT_KIND_DISABLED" | "UNIT_FULFILLMENT_SETTINGS_BUFFER_NO_FULFILLMENT" | "UNIT_FULFILLMENT_SETTINGS_CAPACITY_NOT_BOOKING" | "UNIT_FULFILLMENT_SETTINGS_CONFLICT" | "UNIT_FULFILLMENT_SETTINGS_DURATION_NOT_BOOKING" | "UNIT_FULFILLMENT_SETTINGS_INVALID_BUFFER" | "UNIT_FULFILLMENT_SETTINGS_INVALID_CAPACITY" | "UNIT_FULFILLMENT_SETTINGS_INVALID_CUTOFF_TIME" | "UNIT_FULFILLMENT_SETTINGS_INVALID_DURATION" | "UNIT_FULFILLMENT_SETTINGS_INVALID_LEAD_TIME" | "UNIT_FULFILLMENT_SETTINGS_INVALID_REQUIREMENT" | "UNIT_FULFILLMENT_SETTINGS_INVALID_WEEKLY_CUTOFF" | "UNIT_FULFILLMENT_SETTINGS_NOT_FOUND" | "UNIT_FULFILLMENT_SETTINGS_WEEKLY_CUTOFF_NOT_DELIVERY" | "UNIT_INACTIVE" | "UNIT_INVALID_KIND" | "UNIT_INVALID_STATUS" | "UNIT_MISSING_DEFAULT_VARIANT" | "UNIT_MISSING_DEFAULT_VARIANT_PRICE" | "UNIT_MISSING_OPTIONS" | "UNIT_MISSING_PRIMARY_IMAGE" | "UNIT_NOT_FOUND" | "UNIT_NOT_LINKED_TO_ORG_UNIT" | "UNIT_OPTIONS_SAME_PROPERTY" | "UNIT_OPTION_MISSING_NAME" | "UNIT_OPTION_NO_VALUES" | "UNIT_OPTION_VALUE_IDS_MISMATCH" | "UNIT_PROPERTY_ATTRIBUTE_INVALID" | "UNIT_SLUG_TAKEN" | "UNIT_TOO_MANY_OPTIONS" | "VARIANT_CONFLICT" | "VARIANT_DOES_NOT_TRACK_STOCK" | "VARIANT_DUPLICATE_BARCODE" | "VARIANT_DUPLICATE_DEFAULT" | "VARIANT_DUPLICATE_OPTION_VALUES" | "VARIANT_DUPLICATE_SKU" | "VARIANT_INVALID_DURATION" | "VARIANT_INVALID_PURCHASE_LIMIT" | "VARIANT_INVALID_STATUS" | "VARIANT_MISSING_TITLE" | "VARIANT_NOT_ACTIVE" | "VARIANT_NOT_FOUND" | "VARIANT_OPTION_VALUES_MISMATCH" | "VARIANT_PRICE_DELETE_DEFAULT_VARIANT_NOT_ALLOWED" | "VARIANT_STOCK_NOT_ALLOWED_FOR_SERVICE" | "VARIANT_STOCK_SETTINGS_REQUIRE_TRACKING";
+        ErrorKey: "AGENDA_HOLDS_FUTURE_BOOKINGS" | "AGENDA_HOURS_OUTSIDE_HUB_HOURS" | "AGENDA_INVALID_COMMISSION_RATE" | "AGENDA_INVALID_NAME" | "AGENDA_INVALID_STATUS" | "AGENDA_NOT_ELIGIBLE" | "AGENDA_NOT_FOUND" | "AGENDA_NOT_FREE" | "AGENDA_UNIT_NOT_IN_HUB" | "AGENDA_VERSION_CONFLICT" | "ATTENDANT_COMMISSION_INVALID_PERIOD" | "BOOKING_CONFLICT" | "BOOKING_INVALID_STATUS_TRANSITION" | "BOOKING_NOT_MOVABLE" | "BOOKING_NOT_RESCHEDULABLE" | "BOOKING_SLOT_ALREADY_RESERVED" | "BOOKING_SLOT_NOT_FOUND" | "BOOKING_UNIT_AT_CAPACITY" | "CATEGORY_NOT_FOUND" | "CONTENT_CATEGORY_IS_MIRROR" | "CONTENT_CATEGORY_KIND_MISMATCH" | "CONTENT_CATEGORY_MUST_BE_LEAF" | "CONTENT_CATEGORY_NOT_FOUND" | "DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED" | "DELIVERY_INVALID_ESTIMATED_DELIVERY" | "DELIVERY_INVALID_RECEIVER" | "DELIVERY_INVALID_STATUS_TRANSITION" | "DELIVERY_NOT_FOUND" | "DELIVERY_NOT_PAID" | "DELIVERY_NOT_READY_FOR_PICKUP" | "DELIVERY_NOT_RESCHEDULABLE" | "DELIVERY_PERSONNEL_HAS_ACTIVE_DELIVERY" | "DELIVERY_SLOT_ALREADY_RESERVED" | "DELIVERY_SLOT_NOT_FOUND" | "DELIVERY_VERSION_MISMATCH" | "DUPLICATE_ROW_ID" | "FORBIDDEN" | "FULFILLMENT_INVALID_KIND" | "FULFILLMENT_KIND_NOT_SUPPORTED" | "FULFILLMENT_NOT_FOUND" | "HUB_AGENDA_CONFIGURATION" | "HUB_CAPACITY_SOURCE_CONFLICT" | "HUB_CLIENT_NOT_FOUND" | "HUB_DASHBOARD_CONFIGURATION" | "HUB_FINANCE_ACCOUNT_NOT_FOUND" | "HUB_HAS_NO_ACTIVE_AGENDAS" | "HUB_LOCAL_UNITS_DISABLED" | "HUB_NOT_FOUND" | "HUB_NOT_IN_ORGANIZATION" | "HUB_PERSONNEL_NOT_DELIVERY_PERSONNEL" | "HUB_SETTINGS_CONFLICT" | "HUB_SETTINGS_DEFAULT_METHOD_DISABLED" | "HUB_SETTINGS_DUPLICATE_EXCEPTION_DATE" | "HUB_SETTINGS_DUPLICATE_METHOD" | "HUB_SETTINGS_EXCEPTION_CONFLICT" | "HUB_SETTINGS_EXCEPTION_NOT_FOUND" | "HUB_SETTINGS_INVALID_CANCELLATION_CUTOFF" | "HUB_SETTINGS_INVALID_CAPACITY_SOURCE" | "HUB_SETTINGS_INVALID_CLEANUP_GAP" | "HUB_SETTINGS_INVALID_DAY_OF_WEEK" | "HUB_SETTINGS_INVALID_KIND" | "HUB_SETTINGS_INVALID_LOCAL_DATE" | "HUB_SETTINGS_INVALID_LOW_STOCK_THRESHOLD" | "HUB_SETTINGS_INVALID_METHOD" | "HUB_SETTINGS_INVALID_PRICE" | "HUB_SETTINGS_INVALID_SCHEDULED_LEAD_TIME" | "HUB_SETTINGS_INVALID_SLOT_CAPACITY" | "HUB_SETTINGS_INVALID_SLOT_MINUTES" | "HUB_SETTINGS_INVALID_TIMEZONE" | "HUB_SETTINGS_INVALID_TIME_RANGE" | "HUB_SETTINGS_INVALID_WEEKLY_CUTOFF" | "HUB_SETTINGS_METHOD_CONFLICT" | "HUB_SETTINGS_METHOD_NOT_FOUND" | "HUB_SETTINGS_MISSING_DEFAULT_METHOD" | "HUB_SETTINGS_MISSING_TIMEZONE" | "HUB_SETTINGS_MULTIPLE_DEFAULT_METHODS" | "HUB_SETTINGS_NOT_FOUND" | "HUB_SETTINGS_NO_ENABLED_METHOD" | "HUB_SETTINGS_PAST_EXCEPTION_DATE" | "HUB_SETTINGS_WINDOW_CONFLICT" | "HUB_SETTINGS_WINDOW_NOT_FOUND" | "HUB_SETTINGS_WINDOW_OVERLAP" | "HUB_WORK_AREA_BEYOND_REACH" | "HUB_WORK_AREA_CITY_WITHOUT_BORDER" | "HUB_WORK_AREA_CONFLICT" | "HUB_WORK_AREA_DUPLICATE_CITY" | "HUB_WORK_AREA_EXCLUDES_HUB" | "HUB_WORK_AREA_EXCLUDES_HUB_CITY" | "HUB_WORK_AREA_FEE_TOO_HIGH" | "HUB_WORK_AREA_HAS_HOLES" | "HUB_WORK_AREA_INVALID_CITY_ID" | "HUB_WORK_AREA_INVALID_CURRENCY" | "HUB_WORK_AREA_INVALID_GEOMETRY" | "HUB_WORK_AREA_INVALID_MAX_DISTANCE" | "HUB_WORK_AREA_INVALID_RADIUS" | "HUB_WORK_AREA_INVALID_RING" | "HUB_WORK_AREA_INVALID_SHAPE" | "HUB_WORK_AREA_MISSING_CITIES" | "HUB_WORK_AREA_MISSING_POLYGON" | "HUB_WORK_AREA_NEGATIVE_FEE" | "HUB_WORK_AREA_NOT_FOUND" | "HUB_WORK_AREA_OUTSIDE_BRAZIL" | "HUB_WORK_AREA_OVERLAPPING" | "HUB_WORK_AREA_SELF_INTERSECTING" | "HUB_WORK_AREA_TOO_LARGE" | "HUB_WORK_AREA_TOO_MANY_CITIES" | "HUB_WORK_AREA_TOO_MANY_VERTICES" | "HUB_WORK_AREA_UNEXPECTED_FIELD" | "INTEGRATION_EXTERNAL_REF_BATCH_EMPTY" | "INTEGRATION_EXTERNAL_REF_BATCH_TOO_LARGE" | "INTEGRATION_EXTERNAL_REF_CONFLICT" | "INTEGRATION_EXTERNAL_REF_DUPLICATE_IN_BATCH" | "INTEGRATION_EXTERNAL_REF_EXTERNAL_ID_REQUIRED" | "INTEGRATION_EXTERNAL_REF_EXTERNAL_ID_TOO_LONG" | "INTEGRATION_EXTERNAL_REF_INTERNAL_ID_ALREADY_MAPPED" | "INTEGRATION_EXTERNAL_REF_INTERNAL_ID_REQUIRED" | "INTEGRATION_EXTERNAL_REF_INVALID_ENTITY_TYPE" | "INTEGRATION_EXTERNAL_REF_LOOKUP_AMBIGUOUS" | "INTEGRATION_EXTERNAL_REF_LOOKUP_EMPTY" | "INTEGRATION_EXTERNAL_REF_LOOKUP_TOO_LARGE" | "INTEGRATION_EXTERNAL_REF_METADATA_INVALID" | "INTEGRATION_EXTERNAL_REF_NOT_FOUND" | "INTEGRATION_EXTERNAL_REF_ORG_SCOPE_REQUIRED" | "INTEGRATION_EXTERNAL_REF_TARGET_NOT_FOUND" | "INTEGRATION_TOKEN_INVALID" | "INTERNAL_SERVER_ERROR" | "INVALID_HUB_AGENDA_INPUT" | "INVALID_HUB_DASHBOARD_RANGE" | "INVALID_INPUT" | "INVALID_MEDIA_CATEGORY" | "INVALID_MEDIA_CONTENT_TYPE" | "INVALID_MEDIA_ENTITY_I_DS" | "INVALID_MEDIA_ENTITY_TYPE" | "INVALID_MEDIA_FILENAME" | "INVALID_MEDIA_FILE_SIZE" | "INVALID_MEDIA_ID" | "INVALID_MEDIA_TAG" | "INVALID_MEDIA_UPLOAD_BATCH" | "INVALID_ORDER_STATUS" | "INVALID_PICKING_STATUS" | "INVALID_PRICE" | "INVALID_UNIT_MISSING_NAME" | "LINE_ITEM_NOT_FOUND" | "MEDIA_CONFLICT" | "MEDIA_CTA_NOT_ALLOWED" | "MEDIA_INVALID_DISPLAY_ORDER" | "MEDIA_NOT_FOUND" | "MEDIA_OUTSIDE_PRIMARY_SLOT" | "MEDIA_RIVE_CANNOT_BE_PRIMARY" | "MEDIA_SLOT_CONFLICT" | "MEDIA_UPLOAD_NOT_FOUND" | "MEDIA_VARIANT_NOT_OF_UNIT" | "MEDIA_VARIANT_TAG_NOT_UNIT" | "ORDER_CONFLICT" | "ORDER_FULFILLMENT_STARTED" | "ORDER_NOT_FOUND" | "ORDER_NOT_PAID" | "ORG_PRICE_OVERRIDE_FORBIDDEN" | "ORG_UNIT_ALREADY_LINKED_AT_HUB" | "ORG_UNIT_CONFLICT" | "ORG_UNIT_CONTENT_CATEGORY_MISSING" | "ORG_UNIT_CONTENT_CATEGORY_NOT_FOUND" | "ORG_UNIT_DURATION_NOT_BOOKING" | "ORG_UNIT_INACTIVE" | "ORG_UNIT_INVALID_DURATION" | "ORG_UNIT_INVALID_FULFILLMENT_REQUIREMENT" | "ORG_UNIT_INVALID_KIND" | "ORG_UNIT_INVALID_STATUS" | "ORG_UNIT_LINK_INVALID_VARIANT_MAPPING" | "ORG_UNIT_LINK_KIND_MISMATCH" | "ORG_UNIT_MANAGED" | "ORG_UNIT_MISSING_DEFAULT_VARIANT" | "ORG_UNIT_MISSING_NAME" | "ORG_UNIT_NOT_FOUND" | "ORG_VARIANT_CONFLICT" | "ORG_VARIANT_DUPLICATE_BARCODE" | "ORG_VARIANT_DUPLICATE_DEFAULT" | "ORG_VARIANT_DUPLICATE_SKU" | "ORG_VARIANT_INACTIVE" | "ORG_VARIANT_INVALID_DURATION" | "ORG_VARIANT_INVALID_STATUS" | "ORG_VARIANT_MISSING_TITLE" | "ORG_VARIANT_NOT_ACTIVE" | "ORG_VARIANT_NOT_FOUND" | "PRICE_AMOUNT_NEGATIVE" | "PRICE_CONFLICT" | "PRICE_DISCOUNT_AMOUNT_GREATER_THAN_BASE_AMOUNT" | "PRICE_DISCOUNT_AMOUNT_NEGATIVE" | "PRICE_NOT_FOUND" | "PRICE_VALID_FROM_AFTER_VALID_UNTIL" | "PROPERTY_CLOSED_TO_NEW_VALUES" | "PROPERTY_INVALID" | "PROPERTY_KEY_TAKEN" | "PROPERTY_NOT_FOUND" | "PROPERTY_NOT_OFFERED_TO_HUB" | "PROPERTY_NOT_OFFERED_TO_ORGANIZATION" | "PROPERTY_USE_NOT_ALLOWED" | "PROPERTY_VALUE_INVALID" | "PROPERTY_VALUE_KEY_TAKEN" | "PROPERTY_VALUE_NOT_A_NAME" | "PROPERTY_VALUE_NOT_FOUND" | "PROPERTY_VALUE_TYPE_HAS_NO_VALUES" | "PROPERTY_VALUE_TYPE_MISMATCH" | "RICH_DESCRIPTION_CONFLICT" | "RICH_DESCRIPTION_INVALID" | "SALES_REP_COMMISSION_INVALID_PERIOD" | "SLOT_VIOLATES_SCHEDULING_CONSTRAINT" | "SLUG_INVALID" | "SLUG_RESERVED" | "STOCK_BALANCE_CONFLICT" | "STOCK_BALANCE_INVALID_QUANTITY" | "STOCK_BALANCE_NOT_FOUND" | "STOCK_BALANCE_OUT_OF_RANGE" | "STOCK_INVALID_LOW_STOCK_STATUS" | "STOCK_MOVEMENT_IDEMPOTENCY_KEY_TOO_LONG" | "STOCK_MOVEMENT_INVALID_QUANTITY" | "STOCK_MOVEMENT_INVALID_REASON" | "STOCK_MOVEMENT_KEY_CONFLICT" | "STOCK_MOVEMENT_MISSING_IDEMPOTENCY_KEY" | "STOCK_MOVEMENT_QUANTITY_TOO_LARGE" | "STOCK_RECONCILIATION_INVALID_ON_HAND" | "TEMPLATE_NOT_FOUND" | "UNAUTHORIZED" | "UNIT_ALREADY_LINKED_TO_ORG_UNIT" | "UNIT_CATEGORY_ACTIVE_MISSING" | "UNIT_CATEGORY_MUST_BE_DETAILED" | "UNIT_CATEGORY_TAXONOMY_MISMATCH" | "UNIT_CATEGORY_TOO_MANY" | "UNIT_CONFLICT" | "UNIT_CONTENT_CATEGORY_MISSING" | "UNIT_CONTENT_CATEGORY_NOT_FOUND" | "UNIT_DUPLICATE_OPTION" | "UNIT_FULFILLMENT_KIND_DISABLED" | "UNIT_FULFILLMENT_SETTINGS_BUFFER_NO_FULFILLMENT" | "UNIT_FULFILLMENT_SETTINGS_CAPACITY_NOT_BOOKING" | "UNIT_FULFILLMENT_SETTINGS_CONFLICT" | "UNIT_FULFILLMENT_SETTINGS_DURATION_NOT_BOOKING" | "UNIT_FULFILLMENT_SETTINGS_INVALID_BUFFER" | "UNIT_FULFILLMENT_SETTINGS_INVALID_CAPACITY" | "UNIT_FULFILLMENT_SETTINGS_INVALID_CUTOFF_TIME" | "UNIT_FULFILLMENT_SETTINGS_INVALID_DURATION" | "UNIT_FULFILLMENT_SETTINGS_INVALID_LEAD_TIME" | "UNIT_FULFILLMENT_SETTINGS_INVALID_REQUIREMENT" | "UNIT_FULFILLMENT_SETTINGS_INVALID_WEEKLY_CUTOFF" | "UNIT_FULFILLMENT_SETTINGS_NOT_FOUND" | "UNIT_FULFILLMENT_SETTINGS_WEEKLY_CUTOFF_NOT_DELIVERY" | "UNIT_INACTIVE" | "UNIT_INVALID_KIND" | "UNIT_INVALID_STATUS" | "UNIT_MISSING_DEFAULT_VARIANT" | "UNIT_MISSING_DEFAULT_VARIANT_PRICE" | "UNIT_MISSING_OPTIONS" | "UNIT_MISSING_PRIMARY_IMAGE" | "UNIT_NOT_FOUND" | "UNIT_NOT_LINKED_TO_ORG_UNIT" | "UNIT_OPTIONS_SAME_PROPERTY" | "UNIT_OPTION_MISSING_NAME" | "UNIT_OPTION_NO_VALUES" | "UNIT_OPTION_VALUE_IDS_MISMATCH" | "UNIT_PROPERTY_ATTRIBUTE_INVALID" | "UNIT_SLUG_TAKEN" | "UNIT_TOO_MANY_OPTIONS" | "VARIANT_CONFLICT" | "VARIANT_DOES_NOT_TRACK_STOCK" | "VARIANT_DUPLICATE_BARCODE" | "VARIANT_DUPLICATE_DEFAULT" | "VARIANT_DUPLICATE_OPTION_VALUES" | "VARIANT_DUPLICATE_SKU" | "VARIANT_INVALID_DURATION" | "VARIANT_INVALID_PURCHASE_LIMIT" | "VARIANT_INVALID_STATUS" | "VARIANT_MISSING_TITLE" | "VARIANT_NOT_ACTIVE" | "VARIANT_NOT_FOUND" | "VARIANT_OPTION_VALUES_MISMATCH" | "VARIANT_PRICE_DELETE_DEFAULT_VARIANT_NOT_ALLOWED" | "VARIANT_STOCK_NOT_ALLOWED_FOR_SERVICE" | "VARIANT_STOCK_SETTINGS_REQUIRE_TRACKING";
         GeoJSONMultiPolygon: {
             /** @description Polygons of closed rings of [longitude, latitude] positions: the outer ring, then its holes. A saved polygon shape has no holes; a cities shape can, where a city left out is surrounded by picked ones. */
             coordinates: (((number[] | null)[] | null)[] | null)[] | null;
@@ -6147,6 +6184,8 @@ export type components = {
              */
             readonly $schema?: string;
             methods: components["schemas"]["ReplaceAdminHubFulfillmentMethod"][] | null;
+            /** @description Reject a save that would create or delete methods. Send method and price versions to also detect edits. */
+            require_same_methods?: boolean;
         };
         ReplaceAdminOrgUnitVariant: {
             barcode?: string;
@@ -6448,6 +6487,19 @@ export type components = {
              */
             version?: number;
         };
+        SetAdminFulfillmentEstimatedDeliveryRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SetAdminFulfillmentEstimatedDeliveryRequest.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description Expected arrival timestamp in RFC 3339 format; must be strictly in the future (400 DELIVERY_INVALID_ESTIMATED_DELIVERY otherwise).
+             */
+            estimated_delivery: string;
+        };
         SetAdminOrgUnitHubsRequest: {
             /**
              * Format: uri
@@ -6550,12 +6602,12 @@ export type components = {
             customer_cancellation_cutoff_minutes?: number;
             /**
              * Format: int64
-             * @description Minutes each scheduled or express delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
+             * @description Minutes each scheduled delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
              */
             delivery_after_buffer_minutes?: number;
             /**
              * Format: int64
-             * @description Minutes each delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
+             * @description Minutes each slotted delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
              */
             delivery_before_buffer_minutes?: number;
             /** Format: int64 */
@@ -6572,8 +6624,13 @@ export type components = {
              * @description A tracked variant whose available stock is at or below this many units is low on stock; 0 turns the alert off. Left out, the saved value stays.
              */
             low_stock_threshold?: number;
-            /** @description With booking_capacity_source, the manager goes ahead through the upcoming bookings' buffer and unit capacity conflicts, after a 409 HUB_CAPACITY_SOURCE_CONFLICT listed them; each such booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch. */
+            /** @description With booking_capacity_source, a manager or authorized integration can accept buffer and unit capacity conflicts listed in a 409 HUB_CAPACITY_SOURCE_CONFLICT. Each affected booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch. */
             override?: boolean;
+            /**
+             * Format: int64
+             * @description Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it. Left out, the saved value stays.
+             */
+            scheduled_delivery_lead_time_minutes?: number;
             /** @description Whether shoppers see how many units are left of a variant low on stock. Left out, the saved value stays. */
             show_exact_stock_count?: boolean;
             timezone: string;
@@ -7371,6 +7428,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AssignAdminFulfillmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelEnvelopeAdminFulfillment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyHumaErrorResult"];
+                };
+            };
+        };
+    };
+    SetAdminFulfillmentEstimatedDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAdminFulfillmentEstimatedDeliveryRequest"];
             };
         };
         responses: {

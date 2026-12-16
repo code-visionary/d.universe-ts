@@ -7,7 +7,7 @@ Thank you for your interest in contributing to the official TypeScript monorepo 
 This repository is a public MIT-licensed `pnpm` workspace monorepo structured around two packages (leaving room for future `@code-visionary/d-*` shareables):
 
 - `packages/core` (`@code-visionary/d-universe-core`) — shareable runtime primitives (OAuth 2.0 `client_credentials` token manager, resilient HTTP transport, typed error hierarchy, `AsyncIterable` pagination, and Standard Webhooks verification + 20 curated event types). **Must keep zero runtime dependencies (`dependencies: {}`).**
-- `packages/api` (`@code-visionary/d-universe-api`) — ergonomic 122-operation API client and OpenAPI-generated types. **May depend only on `@code-visionary/d-universe-core` (zero third-party runtime dependencies).**
+- `packages/api` (`@code-visionary/d-universe-api`) — ergonomic 123-operation API client and OpenAPI-generated types. **May depend only on `@code-visionary/d-universe-core` (zero third-party runtime dependencies).**
 
 > Note: The official `duniverse` CLI lives exclusively in Rust (`code-visionary/d.universe-rs`). Do not add a TypeScript CLI package here.
 

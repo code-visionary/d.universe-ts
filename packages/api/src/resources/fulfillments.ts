@@ -2,7 +2,7 @@ import type { PageIterable, RequestOptions } from '@code-visionary/d-universe-co
 import type { OpData, OpJsonBody, OpListItem, OpQuery } from '../types.js';
 import { BaseResource } from './base.js';
 
-/** Delivery and service booking fulfillment endpoints (12 operations). */
+/** Delivery and service booking fulfillment endpoints (13 operations). */
 export class FulfillmentsResource extends BaseResource {
   /** List fulfillments with filtering, sorting, and lazy auto-pagination (`ListAdminFulfillments`). */
   list(
@@ -89,6 +89,20 @@ export class FulfillmentsResource extends BaseResource {
       ...options,
       method: 'PUT',
       path: `/api/v1/fulfillments/${this.encode(id)}/assignee`,
+      body,
+    });
+  }
+
+  /** Set or update the estimated arrival timestamp on an express delivery (`SetAdminFulfillmentEstimatedDelivery`). */
+  setEstimatedDelivery(
+    id: string,
+    body: OpJsonBody<'SetAdminFulfillmentEstimatedDelivery'>,
+    options?: RequestOptions,
+  ): Promise<OpData<'SetAdminFulfillmentEstimatedDelivery'>> {
+    return this.requestData({
+      ...options,
+      method: 'PUT',
+      path: `/api/v1/fulfillments/${this.encode(id)}/estimated-delivery`,
       body,
     });
   }

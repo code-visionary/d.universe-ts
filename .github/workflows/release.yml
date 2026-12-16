@@ -62,7 +62,7 @@ jobs:
       - name: Typecheck packages and examples
         run: pnpm run typecheck
 
-      - name: Run unit, webhook vector, contract, and 122/122 coverage tests
+      - name: Run unit, webhook vector, contract, and 100% OpenAPI coverage tests
         run: pnpm run test
 
       - name: Verify built ESM and CJS entrypoints
