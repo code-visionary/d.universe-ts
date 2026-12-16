@@ -10,6 +10,7 @@ import {
   DUniverse,
   NotFoundError,
   ServerError,
+  ValidationError,
   WebhookVerificationError,
 } from '../src/index.js';
 
@@ -53,6 +54,7 @@ describe('DUniverse HTTP contract tests', () => {
   let tokenIssuances = 0;
   let reconcileAttempts = 0;
   let createPriceAttempts = 0;
+  let setEtaOutageAttempts = 0;
   let rotateAuthOnce = false;
 
   beforeAll(async () => {
@@ -297,6 +299,56 @@ describe('DUniverse HTTP contract tests', () => {
 
       if (method === 'GET' && parsedUrl.pathname === '/api/v1/future-endpoint') {
         sendJson(res, 200, { experimental: true });
+        return;
+      }
+
+      if (
+        method === 'PUT' &&
+        parsedUrl.pathname === '/api/v1/fulfillments/ful_1/estimated-delivery'
+      ) {
+        const parsed = JSON.parse(rawBody) as { estimated_delivery: string };
+        sendJson(res, 200, {
+          code: 200,
+          message: 'OK',
+          data: {
+            id: 'ful_1',
+            kind: 'delivery',
+            method: 'express',
+            status: 'confirmed',
+            estimated_delivery: parsed.estimated_delivery,
+            max_unit_lead_time_minutes: 30,
+          },
+          metadata: {},
+        });
+        return;
+      }
+
+      if (
+        method === 'PUT' &&
+        parsedUrl.pathname === '/api/v1/fulfillments/ful_booking/estimated-delivery'
+      ) {
+        sendJson(res, 422, {
+          code: 422,
+          message: 'Unprocessable Entity',
+          data: {
+            code: 422,
+            error: 'estimated_delivery applies only to express deliveries',
+            key: 'DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED',
+          },
+        });
+        return;
+      }
+
+      if (
+        method === 'PUT' &&
+        parsedUrl.pathname === '/api/v1/fulfillments/ful_outage/estimated-delivery'
+      ) {
+        setEtaOutageAttempts += 1;
+        sendJson(res, 503, {
+          code: 503,
+          message: 'Service Unavailable',
+          data: { code: 503, error: 'Outage', key: 'SERVICE_UNAVAILABLE' },
+        });
         return;
       }
 
@@ -546,6 +598,58 @@ describe('DUniverse HTTP contract tests', () => {
           }),
         ).rejects.toThrow(WebhookVerificationError);
       }
+    }
+  });
+
+  it('sets express delivery ETA via PUT without blind retries, maps 422 errors, and validates path IDs', async () => {
+    setEtaOutageAttempts = 0;
+
+    const client = new DUniverse({
+      clientId: 'erp_client',
+      clientSecret: 'erp_secret',
+      baseUrl,
+      maxRetries: 2,
+      sleep: async () => undefined,
+    });
+
+    const eta = '2026-12-16T22:30:00Z';
+    const updated = await client.fulfillments.setEstimatedDelivery('ful_1', {
+      estimated_delivery: eta,
+    });
+    expect(updated).toMatchObject({
+      id: 'ful_1',
+      kind: 'delivery',
+      method: 'express',
+      status: 'confirmed',
+      estimated_delivery: eta,
+      max_unit_lead_time_minutes: 30,
+    });
+
+    const etaReq = recorded
+      .filter((r) => r.url === '/api/v1/fulfillments/ful_1/estimated-delivery')
+      .at(-1);
+    expect(etaReq?.method).toBe('PUT');
+    expect(JSON.parse(etaReq?.rawBody ?? '{}')).toEqual({ estimated_delivery: eta });
+
+    await expect(
+      client.fulfillments.setEstimatedDelivery('ful_booking', { estimated_delivery: eta }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.key === 'DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED' &&
+        err.status === 422,
+    );
+
+    // Non-idempotent PUT MUST NOT retry automatically on 503.
+    await expect(
+      client.fulfillments.setEstimatedDelivery('ful_outage', { estimated_delivery: eta }),
+    ).rejects.toThrow(ServerError);
+    expect(setEtaOutageAttempts).toBe(1);
+
+    for (const badId of ['', '   ', '.', '..']) {
+      expect(() =>
+        client.fulfillments.setEstimatedDelivery(badId, { estimated_delivery: eta }),
+      ).toThrow(TypeError);
     }
   });
 });

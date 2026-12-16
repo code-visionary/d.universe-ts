@@ -3,7 +3,7 @@
 Official open-source TypeScript SDK monorepo for **d. Universe** — the machine-to-machine integration platform for d.App.
 
 - **Zero third-party runtime dependencies** (`@code-visionary/d-universe-core` has `dependencies: {}`; `@code-visionary/d-universe-api` depends solely on `@code-visionary/d-universe-core`).
-- **100% OpenAPI coverage** across all **122 Integration-callable operations** and **20 curated Standard Webhooks events**, continuously verified in CI.
+- **100% OpenAPI coverage** across all **123 Integration-callable operations** and **20 curated Standard Webhooks events**, continuously verified in CI.
 - **Universal Web Standards runtime** — runs identically on **Node.js >= 20**, **Bun**, **Deno**, and **Cloudflare Workers**.
 - **Handwritten core ergonomics** — single-flight OAuth 2.0 `client_credentials` token manager with 60s proactive refresh and 1x `401` key-rotation recovery, strict idempotency retry safety, lazy `AsyncIterable` auto-pagination, typed error hierarchy, and constant-time `whsec_` Standard Webhooks verification.
 
@@ -11,7 +11,7 @@ Official open-source TypeScript SDK monorepo for **d. Universe** — the machine
 
 | Package | Purpose | Runtime Dependencies |
 | --- | --- | --- |
-| [`@code-visionary/d-universe-api`](./packages/api) | Full 122-operation typed API client, OpenAPI schemas, and re-exported core + webhooks | `@code-visionary/d-universe-core` only |
+| [`@code-visionary/d-universe-api`](./packages/api) | Full 123-operation typed API client, OpenAPI schemas, and re-exported core + webhooks | `@code-visionary/d-universe-core` only |
 | [`@code-visionary/d-universe-core`](./packages/core) | Standalone zero-dependency runtime (OAuth 2.0, retry transport, errors, pagination) and Standard Webhooks verifier | `0` |
 
 > Looking for the `duniverse` CLI? Per ADR 0065, the official native CLI binary lives exclusively in Rust at [`code-visionary/d.universe-rs`](https://github.com/code-visionary/d.universe-rs).

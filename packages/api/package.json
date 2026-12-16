@@ -1,7 +1,7 @@
 {
   "name": "@code-visionary/d-universe-api",
   "version": "0.1.0",
-  "description": "Official zero-third-party-dependency TypeScript SDK for the d. Universe API (122 operations, OpenAPI-synced types, auto-pagination, Standard Webhooks).",
+  "description": "Official zero-third-party-dependency TypeScript SDK for the d. Universe API (123 operations, OpenAPI-synced types, auto-pagination, Standard Webhooks).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

@@ -74,7 +74,7 @@ export type DUniverseOptions =
   | DUniverseUnauthenticatedOptions;
 
 /**
- * Official TypeScript SDK client for **d. Universe** covering all 122 Integration-callable
+ * Official TypeScript SDK client for **d. Universe** covering all 123 Integration-callable
  * operations across 9 public API tags plus Standard Webhooks verification.
  */
 export class DUniverse {

@@ -1,6 +1,6 @@
 # @code-visionary/d-universe-api
 
-Official TypeScript SDK for the **d. Universe** public integration API — covering all **122 Integration-callable operations** across 9 public tags plus Standard Webhooks verification.
+Official TypeScript SDK for the **d. Universe** public integration API — covering all **123 Integration-callable operations** across 9 public tags plus Standard Webhooks verification.
 
 - Depends solely on `@code-visionary/d-universe-core` (**zero third-party runtime dependencies**).
 - Re-exports all core errors, runtime types, and `verifyWebhook` / `DUniverse.webhooks.verify`.
@@ -38,7 +38,7 @@ const stock = await universe.stock.reconcile(variantId, {
 const event = await DUniverse.webhooks.verify(rawBody, headers, webhookSecret);
 ```
 
-## Resource Map (122 Operations)
+## Resource Map (123 Operations)
 
 | Resource | Operations | Highlights |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ const event = await DUniverse.webhooks.verify(rawBody, headers, webhookSecret);
 | `universe.stock` | 6 | `listLowStock`, `listUnitStock`, `listMovements`, `adjust`, `receive`, `reconcile` |
 | `universe.externalRefs` | 4 | `list`, `upsertBatch`, `lookup`, `delete` |
 | `universe.catalog` | 60 | `categories`, `contentCategories`, `properties`, `templates`, `orgUnits`, `units`, `unitFulfillmentSettings`, `variants`, `prices`, `media` |
-| `universe.fulfillments` | 12 | `list`, `get`, `counts`, `getCurrentByAssignee`, `advance`, `assign`, `updateStatus`, `moveBooking`, `rescheduleDelivery`, `findRescheduleSlots`, `rescheduleBooking`, `findBookingStartTimes` |
+| `universe.fulfillments` | 13 | `list`, `get`, `counts`, `getCurrentByAssignee`, `advance`, `assign`, `setEstimatedDelivery`, `updateStatus`, `moveBooking`, `rescheduleDelivery`, `findRescheduleSlots`, `rescheduleBooking`, `findBookingStartTimes` |
 | `universe.agendas` | 6 | `get`, `update`, `replaceAvailability`, `getHubAgenda`, `listHubAgendas`, `attendantCommissionsSummary` |
 | `universe.hubs` | 3 | `list`, `get`, `getDashboard` |
 | `universe.settings` | 17 | `get`, `update`, `replaceAvailability`, `replaceMethods`, work-area CRUD, exceptions, methods, windows |

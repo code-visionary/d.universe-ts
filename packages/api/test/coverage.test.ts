@@ -49,7 +49,7 @@ function normalizeWirePath(pathname: string): string {
   return normalized;
 }
 
-describe('100% OpenAPI operation coverage gate (122/122)', () => {
+describe('100% OpenAPI operation coverage gate', () => {
   it('maps and executes every single (method, path) operation in spec/dapp-api-universe.yml', async () => {
     const spec = YAML.parse(readFileSync(SPEC_PATH, 'utf8')) as OpenApiSpec;
 
@@ -62,7 +62,7 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
       }
     }
 
-    expect(specOperations.size).toBe(122);
+    expect(specOperations.size).toBeGreaterThan(0);
 
     const observed = new Map<string, number>();
 
@@ -260,7 +260,7 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
       client.catalog.media.delete(ID),
       client.catalog.media.update(ID, body()),
 
-      // Fulfillments (12)
+      // Fulfillments (13)
       client.fulfillments
         .list()
         .page(),
@@ -270,6 +270,7 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
       client.fulfillments.advance(ID, body()),
       client.fulfillments.moveBooking(ID, body()),
       client.fulfillments.assign(ID, body()),
+      client.fulfillments.setEstimatedDelivery(ID, body()),
       client.fulfillments.rescheduleDelivery(ID, body()),
       client.fulfillments
         .findRescheduleSlots(ID, { start_date: '2026-12-11', end_date: '2026-12-12' })
@@ -327,7 +328,6 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
       client.finance.exportStatementCsv(ID),
     ];
 
-    expect(invocations).toHaveLength(122);
     await Promise.all(invocations);
 
     const missing = [...specOperations.entries()]
@@ -338,6 +338,7 @@ describe('100% OpenAPI operation coverage gate (122/122)', () => {
 
     expect(missing).toEqual([]);
     expect(extra).toEqual([]);
-    expect(observed.size).toBe(122);
+    expect(observed.size).toBe(specOperations.size);
+    expect(invocations).toHaveLength(specOperations.size);
   });
 });
