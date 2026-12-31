@@ -2644,9 +2644,9 @@ export type components = {
             name: string;
             /**
              * Format: uuid
-             * @description Owning organization when attached (ADR 0059); omitted for standalone hubs.
+             * @description Owning organization of this hub (ADR 0059, ADR 0070).
              */
-            organization_id?: string;
+            organization_id: string;
             phone: string;
             /** @description Names the hub in share links, /hubs/{slug}. Set from the name when the hub is created and kept when it is renamed. */
             readonly slug?: string;
