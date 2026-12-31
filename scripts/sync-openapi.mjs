@@ -310,46 +310,12 @@ export async function generateOpenApiTypes(openapiPath) {
 }
 
 /**
- * Fetch a raw file from GitHub Contents API.
- * @param {{ repo: string; ref: string; filePath: string; token?: string }} options
- * @returns {Promise<string>}
- */
-async function fetchFromGitHub({ repo, ref, filePath, token }) {
-  const encodedPath = filePath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  const url = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`;
-  const headers = {
-    Accept: 'application/vnd.github.raw+json',
-    'User-Agent': 'code-visionary-d-universe-ts-sync',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const response = await fetch(url, { headers });
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(
-      `Failed to fetch ${repo}/${filePath}@${ref} (HTTP ${response.status}): ${body.slice(0, 300)}`,
-    );
-  }
-  return response.text();
-}
-
-/**
  * Parse CLI arguments for scripts/sync-openapi.mjs.
  * @param {string[]} argv
  */
 function parseArgs(argv) {
   const opts = {
     fromLocal: undefined,
-    fromGithub: false,
-    repo: 'code-visionary/dapp-api',
-    ref: 'main',
-    openapiPath: 'docs/openapi/dapp-api-universe.yml',
-    webhooksPath: 'docs/openapi/dapp-api-universe-webhooks.json',
     specDir: DEFAULT_SPEC_DIR,
     outWebhooks: DEFAULT_WEBHOOKS_OUT,
     outApi: DEFAULT_API_OUT,
@@ -363,21 +329,6 @@ function parseArgs(argv) {
     switch (arg) {
       case '--from-local':
         opts.fromLocal = argv[++i];
-        break;
-      case '--from-github':
-        opts.fromGithub = true;
-        break;
-      case '--repo':
-        opts.repo = argv[++i];
-        break;
-      case '--ref':
-        opts.ref = argv[++i];
-        break;
-      case '--openapi-path':
-        opts.openapiPath = argv[++i];
-        break;
-      case '--webhooks-path':
-        opts.webhooksPath = argv[++i];
         break;
       case '--spec-dir':
         opts.specDir = path.resolve(argv[++i]);
@@ -429,10 +380,6 @@ export async function runSync(argv = process.argv.slice(2)) {
   const specOpenApiPath = path.join(opts.specDir, DEFAULT_OPENAPI_FILE);
   const specWebhooksPath = path.join(opts.specDir, DEFAULT_WEBHOOKS_FILE);
 
-  if (opts.fromLocal && opts.fromGithub) {
-    throw new Error('Cannot specify both --from-local and --from-github.');
-  }
-
   if (opts.fromLocal) {
     const localDir = path.resolve(opts.fromLocal);
     const localOpenApi = path.join(localDir, DEFAULT_OPENAPI_FILE);
@@ -447,26 +394,6 @@ export async function runSync(argv = process.argv.slice(2)) {
     copyFileSync(localOpenApi, specOpenApiPath);
     copyFileSync(localWebhooks, specWebhooksPath);
     console.log(`Copied specs from ${localDir} into ${opts.specDir}`);
-  } else if (opts.fromGithub) {
-    const token = process.env.DAPP_API_SPEC_READ_TOKEN || process.env.GITHUB_TOKEN;
-    const [openapiYaml, webhooksJson] = await Promise.all([
-      fetchFromGitHub({
-        repo: opts.repo,
-        ref: opts.ref,
-        filePath: opts.openapiPath,
-        token,
-      }),
-      fetchFromGitHub({
-        repo: opts.repo,
-        ref: opts.ref,
-        filePath: opts.webhooksPath,
-        token,
-      }),
-    ]);
-    mkdirSync(opts.specDir, { recursive: true });
-    writeFileSync(specOpenApiPath, openapiYaml, 'utf8');
-    writeFileSync(specWebhooksPath, webhooksJson, 'utf8');
-    console.log(`Fetched specs from ${opts.repo}@${opts.ref} into ${opts.specDir}`);
   }
 
   const webhooksContract = JSON.parse(readFileSync(specWebhooksPath, 'utf8'));
