@@ -291,6 +291,28 @@ describe('DUniverse HTTP contract tests', () => {
         return;
       }
 
+      if (method === 'GET' && parsedUrl.pathname === '/api/v1/hubs/hub_1') {
+        sendJson(res, 200, {
+          code: 200,
+          message: 'OK',
+          data: {
+            id: 'hub_1',
+            status: 'active',
+            name: 'Central Hub',
+            phone: '+5511999999999',
+            email: 'hub@example.com',
+            address: {},
+            city_id: 'city_1',
+            manager_id: 'mgr_1',
+            organization_id: '11111111-1111-4111-8111-111111111111',
+            content_category_ids: [],
+            metadata: {},
+          },
+          metadata: {},
+        });
+        return;
+      }
+
       if (method === 'GET' && parsedUrl.pathname === '/api/v1/hubs/hub_1/finance/statement.csv') {
         res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8' });
         res.end('posting_at,amount_cents\n2026-12-11T12:00:00Z,15000\n');
@@ -651,5 +673,19 @@ describe('DUniverse HTTP contract tests', () => {
         client.fulfillments.setEstimatedDelivery(badId, { estimated_delivery: eta }),
       ).toThrow(TypeError);
     }
+  });
+
+  it('decodes AdminHub with required string organization_id', async () => {
+    const client = new DUniverse({
+      clientId: 'erp_client',
+      clientSecret: 'erp_secret',
+      baseUrl,
+      sleep: async () => undefined,
+    });
+
+    const hub = await client.hubs.get('hub_1');
+    const organizationId: string = hub.organization_id;
+    expect(hub.id).toBe('hub_1');
+    expect(organizationId).toBe('11111111-1111-4111-8111-111111111111');
   });
 });
