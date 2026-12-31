@@ -5,53 +5,54 @@ on:
     types:
       - universe-spec-updated
   workflow_dispatch:
-    inputs:
-      source_repo:
-        description: "Source repository containing the OpenAPI and webhooks contracts"
-        required: false
-        default: "code-visionary/dapp-api"
-        type: string
-      ref:
-        description: "Git ref or SHA in source_repo to sync from"
-        required: false
-        default: "main"
-        type: string
-      openapi_path:
-        description: "Path to dapp-api-universe.yml inside source_repo"
-        required: false
-        default: "docs/openapi/dapp-api-universe.yml"
-        type: string
-      webhooks_path:
-        description: "Path to dapp-api-universe-webhooks.json inside source_repo"
-        required: false
-        default: "docs/openapi/dapp-api-universe-webhooks.json"
-        type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: sync-spec
   cancel-in-progress: false
 
 jobs:
-  sync:
-    name: Sync d. Universe Contracts
+  regenerate:
+    name: Regenerate TypeScript Types & Webhooks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      validated: ${{ steps.validate.outputs.ok }}
     env:
-      DAPP_API_SPEC_READ_TOKEN: ${{ secrets.DAPP_API_SPEC_READ_TOKEN }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      SOURCE_REPO: ${{ github.event.client_payload.source_repo || inputs.source_repo || 'code-visionary/dapp-api' }}
-      SOURCE_REF: ${{ github.event.client_payload.sha || github.event.client_payload.ref || inputs.ref || 'main' }}
-      OPENAPI_PATH: ${{ github.event.client_payload.openapi_path || inputs.openapi_path || 'docs/openapi/dapp-api-universe.yml' }}
-      WEBHOOKS_PATH: ${{ github.event.client_payload.webhooks_path || inputs.webhooks_path || 'docs/openapi/dapp-api-universe-webhooks.json' }}
+      SYNC_BRANCH: ${{ github.event.client_payload.branch || 'chore/sync-universe-spec' }}
+      SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'code-visionary/dapp-api' }}
+      SOURCE_SHA: ${{ github.event.client_payload.sha || '' }}
     steps:
-      - name: Checkout
+      - name: Validate sync dispatch inputs
+        id: validate
+        run: |
+          set -euo pipefail
+
+          if [[ "${SYNC_BRANCH}" != "chore/sync-universe-spec" ]]; then
+            echo "::error::Untrusted sync branch '${SYNC_BRANCH}' (only 'chore/sync-universe-spec' is allowed)."
+            exit 1
+          fi
+
+          if [[ "${SOURCE_REPO}" != "code-visionary/dapp-api" ]]; then
+            echo "::error::Untrusted source_repo '${SOURCE_REPO}' (only 'code-visionary/dapp-api' is allowed)."
+            exit 1
+          fi
+
+          if [[ -n "${SOURCE_SHA}" ]] && [[ ! "${SOURCE_SHA}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::Invalid source sha '${SOURCE_SHA}'."
+            exit 1
+          fi
+
+          echo "ok=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout sync branch
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: chore/sync-universe-spec
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -65,99 +66,96 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Validate sync inputs and fetch contracts
+      - name: Regenerate TypeScript types and webhook catalog locally
+        run: pnpm run sync:spec
+
+      - name: Commit and push regenerated files
         run: |
           set -euo pipefail
+          GENERATED_PATHS=(
+            packages/core/src/webhooks/events.gen.ts
+            packages/api/src/generated/schema.ts
+          )
 
-          if [[ -z "${DAPP_API_SPEC_READ_TOKEN}" ]]; then
-            echo "::error::DAPP_API_SPEC_READ_TOKEN secret is required to fetch contracts from ${SOURCE_REPO}."
-            exit 1
+          if git diff --quiet -- "${GENERATED_PATHS[@]}" \
+            && [[ -z "$(git status --porcelain -- "${GENERATED_PATHS[@]}")" ]]; then
+            echo "Generated files are already up to date with spec/."
+            exit 0
           fi
-
-          if [[ "${SOURCE_REPO}" != "code-visionary/dapp-api" ]]; then
-            echo "::error::Untrusted source_repo '${SOURCE_REPO}' (only code-visionary/dapp-api is allowed)."
-            exit 1
-          fi
-
-          if [[ ! "${SOURCE_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${SOURCE_REF}" == *".."* ]] || [[ "${SOURCE_REF}" == *"//"* ]]; then
-            echo "::error::Invalid source ref '${SOURCE_REF}'."
-            exit 1
-          fi
-
-          for p in "${OPENAPI_PATH}" "${WEBHOOKS_PATH}"; do
-            if [[ ! "${p}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${p}" == *".."* ]] || [[ "${p}" == *"//"* ]]; then
-              echo "::error::Invalid contract path '${p}'."
-              exit 1
-            fi
-          done
-
-          node scripts/sync-openapi.mjs \
-            --from-github \
-            --repo "${SOURCE_REPO}" \
-            --ref "${SOURCE_REF}" \
-            --openapi-path "${OPENAPI_PATH}" \
-            --webhooks-path "${WEBHOOKS_PATH}"
-
-      - name: Check for contract diff
-        id: diff
-        run: |
-          if git diff --quiet && [[ -z "$(git status --porcelain)" ]]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Verify build, types, lint, and tests
-        if: steps.diff.outputs.changed == 'true'
-        continue-on-error: true
-        id: verify
-        run: |
-          pnpm run build
-          pnpm run check:deps
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run test
-
-      - name: Open or update sync pull request
-        if: steps.diff.outputs.changed == 'true'
-        env:
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
-        run: |
-          set -euo pipefail
-          BRANCH="chore/sync-universe-spec"
-          SHORT_REF="${SOURCE_REF:0:12}"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git fetch origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
-          git checkout -B "${BRANCH}"
-          git add spec/ packages/core/src/webhooks/events.gen.ts packages/api/src/generated/schema.ts
-          git commit -m "chore(spec): sync d. Universe OpenAPI & webhook contracts (${SHORT_REF})"
-          git push --force-with-lease origin "${BRANCH}"
+          SHORT_SHA="${SOURCE_SHA:0:12}"
+          COMMIT_MSG="chore(spec): regenerate SDK types and webhook events"
+          if [[ -n "${SHORT_SHA}" ]]; then
+            COMMIT_MSG="${COMMIT_MSG} (${SHORT_SHA})"
+          fi
 
-          VERIFY_NOTE="All automated checks (including the 100% OpenAPI operation-coverage gate) passed."
-          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
-            VERIFY_NOTE="⚠️ Automated verification reported changes needed (e.g. newly added operations must be mapped in \`packages/api\`). See workflow logs."
+          git add -- "${GENERATED_PATHS[@]}"
+          git commit -m "${COMMIT_MSG}"
+          git push origin "HEAD:refs/heads/chore/sync-universe-spec"
+
+  ci:
+    name: Verify Sync Branch
+    needs: regenerate
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: chore/sync-universe-spec
+
+  report:
+    name: Update Sync Pull Request Status
+    needs: [regenerate, ci]
+    if: always() && needs.regenerate.outputs.validated == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'code-visionary/dapp-api' }}
+      SOURCE_SHA: ${{ github.event.client_payload.sha || '' }}
+      REGENERATE_RESULT: ${{ needs.regenerate.result }}
+      CI_RESULT: ${{ needs.ci.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Update sync pull request body
+        run: |
+          set -euo pipefail
+          EXISTING_PR="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base main --head chore/sync-universe-spec --state open --json number,isCrossRepository -q '[.[] | select(.isCrossRepository == false)][0].number // empty')"
+          if [[ -z "${EXISTING_PR}" ]]; then
+            echo "::warning::No open same-repo pull request found for chore/sync-universe-spec; skipping PR body update."
+            exit 0
+          fi
+
+          SOURCE_LABEL="${SOURCE_REPO}"
+          if [[ -n "${SOURCE_SHA}" ]]; then
+            SOURCE_LABEL="${SOURCE_REPO}@${SOURCE_SHA}"
+          fi
+
+          if [[ "${REGENERATE_RESULT}" == "success" && "${CI_RESULT}" == "success" ]]; then
+            VERIFY_NOTE="All automated CI checks (Node 20 & 22: deps, generated freshness, build, exports, lint, typecheck, tests, 100% OpenAPI coverage, and ESM/CJS entrypoints) passed ([workflow run](${RUN_URL}))."
+          elif [[ "${REGENERATE_RESULT}" != "success" ]]; then
+            VERIFY_NOTE="Regeneration or push failed before CI could run. See [workflow run](${RUN_URL})."
+          else
+            VERIFY_NOTE="Automated CI reported changes needed (e.g. newly added or renamed operations must be mapped in \`packages/api\`). See [workflow run](${RUN_URL})."
           fi
 
           BODY=$(cat <<EOF
-          Automated contract sync triggered from \`${SOURCE_REPO}@${SOURCE_REF}\`.
+          Automated contract sync from \`${SOURCE_LABEL}\`.
 
-          - OpenAPI spec: \`${OPENAPI_PATH}\` -> \`spec/dapp-api-universe.yml\` & \`packages/api/src/generated/schema.ts\`
-          - Webhooks contract: \`${WEBHOOKS_PATH}\` -> \`spec/dapp-api-universe-webhooks.json\` & \`packages/core/src/webhooks/events.gen.ts\`
+          - OpenAPI spec: \`spec/dapp-api-universe.yml\` -> \`packages/api/src/generated/schema.ts\`
+          - Webhooks contract: \`spec/dapp-api-universe-webhooks.json\` -> \`packages/core/src/webhooks/events.gen.ts\`
 
           ${VERIFY_NOTE}
           EOF
           )
 
-          EXISTING_PR=$(gh pr list --base main --head "${BRANCH}" --state open --json number -q '.[0].number // empty')
-          if [[ -n "${EXISTING_PR}" ]]; then
-            gh pr edit "${EXISTING_PR}" --title "chore(spec): sync d. Universe contracts (${SHORT_REF})" --body "${BODY}"
-          else
-            gh pr create \
-              --base main \
-              --head "${BRANCH}" \
-              --title "chore(spec): sync d. Universe contracts (${SHORT_REF})" \
-              --body "${BODY}"
-          fi
+          gh pr edit "${EXISTING_PR}" --repo "${GITHUB_REPOSITORY}" --body "${BODY}"
+          echo "Updated sync PR #${EXISTING_PR}."
+
+      - name: Enforce sync and CI result
+        if: needs.regenerate.result != 'success' || needs.ci.result != 'success'
+        run: |
+          echo "::error::Spec sync PR was updated, but regeneration or CI failed. See workflow logs."
+          exit 1
