@@ -2638,7 +2638,15 @@ export type components = {
             /** @description The hub's latest go-live request (ADR 0033), on reads. Left out when it has none. */
             go_live_request?: components["schemas"]["AdminHubGoLiveRequest"];
             id: string;
+            /**
+             * @deprecated
+             * @description Deprecated (ADR 0072): always omitted. Use hub_personnel and organization members instead.
+             */
             manager?: components["schemas"]["UserSummary"];
+            /**
+             * @deprecated
+             * @description Deprecated (ADR 0072): always empty. Use hub_personnel (role=manager) and organization members (role=org_admin) instead.
+             */
             manager_id: string;
             metadata: components["schemas"]["Metadata"];
             name: string;
